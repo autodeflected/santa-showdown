@@ -821,8 +821,8 @@ galaga: {
 },
 
 pond: {
-  name: '⛄ Frostwalker Pond',
-  rules: 'Arrows or WASD. The snowman has frost walker: he freezes a twisty path across the pond as he walks. Follow his ice to the far bank. The ice is slippery and melts a few seconds after he makes it. Fall in the water and you lose. Catch him to win early!',
+  name: '⛄ Jack Frost Huntdown',
+  rules: 'Arrows or WASD. Jack Frost is on the run! He freezes a twisty path across the pond as he walks. Follow his ice to the far bank. The ice is slippery and melts a few seconds after he makes it. Fall in the water and you lose. Catch him to win early!',
   play(el, id) {
     const W = 800, H = 500, BANK = 70, MELT = 4.5, R = 24;
     el.innerHTML = '<h3 id="hud"></h3>';
@@ -869,7 +869,7 @@ pond: {
         if (sp > 200) { me.vx *= 200 / sp; me.vy *= 200 / sp; }
         me.x = clamp(me.x + me.vx * dt, 10, W - 10); me.y = clamp(me.y + me.vy * dt, 10, H - 10);
         if (!safe(me.x, me.y)) { sink = .001; beep(150, .5, 'sine'); beep(90, .7, 'triangle'); }
-        else if (Math.hypot(me.x - sm.x, me.y - sm.y) < 28) return finish(true, 'You caught the snowman! ⛄');
+        else if (Math.hypot(me.x - sm.x, me.y - sm.y) < 28) return finish(true, 'You caught Jack Frost! ⛄');
         else if (me.x > W - BANK + 10) return finish(true, 'You made it across the pond!');
       }
 
@@ -894,7 +894,7 @@ pond: {
         for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(me.x, me.y, (sink * 60 + k * 15) % 70, 0, 7); c.stroke(); }
         c.font = `${36 * (1 - sink)}px serif`; c.fillText('🧑', me.x, me.y);
       } else { c.font = '32px serif'; c.fillText('🧑', me.x, me.y); }
-      hud.textContent = sink ? '💦 SPLASH!' : 'Stay on the ice! It melts behind the snowman.';
+      hud.textContent = sink ? '💦 SPLASH!' : 'Stay on the ice! It melts behind Jack Frost.';
     });
   }
 },

@@ -59,6 +59,13 @@ body.playing h3{margin:.2em}
 <button id="fs" title="Full screen" style="position:fixed;top:6px;right:6px;z-index:2;font-size:1em;padding:.2em .5em;margin:0">⛶</button>
 <script>
 const $ = s => document.querySelector(s);
+// Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
+// if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
+const BUILD = '20261203183239';
+fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
+  const live = (t.match(/const BUILD = '(\w+)'/) || [])[1], q = new URLSearchParams(location.search);
+  if (live && live != BUILD && q.get('v') != live) { q.set('v', live); location.replace(location.pathname + '?' + q + location.hash); }
+}).catch(() => {});
 const panel = $('#panel');
 const keys = {};
 let chessPlayed = false, age = 0, wins = 0, runId = 0, deck = [], onKey = null, playing = false, audio;
@@ -91,7 +98,7 @@ addEventListener('keyup', e => keys[e.key] = false);
 function setPlaying(v) { playing = v; document.body.classList.toggle('playing', v); if (!v) showPad(null); }
 // Touch controls: each button presses the same key the keyboard would, so the games need no changes
 const touch = matchMedia('(pointer: coarse)').matches || location.search.includes('touch'); // ?touch forces the controls on, for testing
-const PADS = { snake: 'dpad', sled: 'stick+', kart: 'stick+', pond: 'stick', galaga: 'fire' }; // piano: tap the lanes; cookies and chess: tap the board
+const PADS = { snake: 'dpad', sled: 'stick', kart: 'stick', pond: 'stick', galaga: 'fire' }; // piano: tap the lanes; cookies and chess: tap the board
 const pad = document.createElement('div'); pad.id = 'pad'; document.body.append(pad);
 function showPad(kind) {
   pad.innerHTML = '';
@@ -122,7 +129,6 @@ function showPad(kind) {
     base.onpointermove = e => { if (e.pointerId === pid) move(e); };
     base.onpointerup = base.onpointercancel = e => { if (e.pointerId !== pid) return; pid = null; knob.style.transform = ''; ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].forEach(k => set(k, false)); };
     pad.append(base);
-    if (kind == 'stick+') pad.append(grp('v', btn('▲', 'ArrowUp'), btn('▼', 'ArrowDown'))); // gas/tuck and brake for the other thumb
     return;
   }
   pad.append(grp('', btn('◀', 'ArrowLeft'), btn('▶', 'ArrowRight')));
@@ -514,7 +520,7 @@ piano: {
 
 chess: {
   name: '♟️ Chess vs Santa',
-  rules: 'You are the red candy canes, Santa is the mint ones. Click or drag a piece to move it. Checkmate him to win. Draws go to Santa.',
+  rules: 'You are the red candy canes, Santa is the mint ones. Tap or drag a piece to move it. Checkmate him to win. Draws go to Santa.',
   async play(el, id) {
     el.innerHTML = '<h3><span id="hud">Loading chess...</span><button id="resign" style="font-size:.8em;padding:.1em .6em;margin:0 0 0 1em">Resign 🏳️</button></h3><div class="board" id="board"></div>';
     let Chess;
@@ -524,7 +530,13 @@ chess: {
     const g = new Chess(), board = el.querySelector('#board'), hud = el.querySelector('#hud');
     el.querySelector('#resign').onclick = () => finish(false, 'You resigned.');
     const glyph = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }, val = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-    let sel = null, targets = [];
+    let sel = null, targets = [], dragFrom = null;
+    window.onpointerup = e => { // on window: the pressed square is redrawn mid-drag, so its own events would be lost
+      if (!dragFrom || id !== runId) return;
+      const to = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sq')?.dataset.sq;
+      dragFrom = null;
+      if (to && targets.includes(to)) click(to);
+    };
     const mat = () => g.board().flat().reduce((s, p) => s + (p ? (p.color == 'b' ? 1 : -1) * val[p.type] : 0), 0);
     // ponytail: ~750 Elo = 30% random move, else 2-ply material search; tweak the .3 to change strength
     const botMove = () => {
@@ -559,16 +571,9 @@ chess: {
         const sq = 'abcdefgh'[f] + (8 - r), d = document.createElement('div');
         d.className = `sq ${(r + f) % 2 ? 'dark' : 'light'}${sq == sel ? ' sel' : ''}${targets.includes(sq) ? ' tgt' : ''}`;
         if (p) d.innerHTML = `<span class="${p.color == 'w' ? 'cw' : 'cb'}">${glyph[p.type]}︎</span>`;
-        d.onclick = () => click(sq);
-        // Drag and drop: picking up a piece selects it, dropping on a square tries the move
-        if (p && p.color == 'w') d.draggable = true;
-        d.ondragstart = () => {
-          if (g.turn() != 'w') return false;
-          sel = sq; targets = g.moves({ square: sq, verbose: true }).map(m => m.to);
-          for (const t of targets) board.children[(8 - t[1]) * 8 + 'abcdefgh'.indexOf(t[0])].classList.add('tgt'); // no re-render mid-drag
-        };
-        d.ondragover = e => e.preventDefault();
-        d.ondrop = e => { e.preventDefault(); click(sq); };
+        // Pointer events work for mouse and touch: press = tap (select or move); release over another square = drag-drop
+        d.dataset.sq = sq;
+        d.onpointerdown = e => { e.preventDefault(); click(sq); dragFrom = sel == sq ? sq : null; };
         board.append(d);
       }));
       hud.textContent = g.turn() == 'w' ? (g.isCheck() ? 'Check! Your move' : 'Your move') : 'Santa is thinking... 🎅';

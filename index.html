@@ -830,7 +830,9 @@ pond: {
     const ice = [];
     let clock = -1.5, sink = 0, last = null; // snowman gets a 1.5s head start
     const rad = i => R * clamp(MELT - (clock - i.born), 0, 1); // full size, then shrinks over its last second
-    const safe = (x, y) => x < BANK || x > W - BANK || ice.some(i => Math.hypot(i.x - x, i.y - y) < rad(i) - 4);
+    // You only fall in once your whole body circle (radius 14) is over open water
+    const PR = 14;
+    const safe = (x, y) => x < BANK + PR || x > W - BANK - PR || ice.some(i => { const r = rad(i); return r > 0 && Math.hypot(i.x - x, i.y - y) < r + PR; });
     const walk = dt => { // snowman walks his route, freezing water as he goes
       if (sm.i < pts.length) {
         const p = pts[sm.i], dx = p.x - sm.x, dy = p.y - sm.y, d = Math.hypot(dx, dy), step = 90 * dt; // snowman speed
@@ -880,7 +882,7 @@ pond: {
         c.strokeStyle = '#fff'; c.lineWidth = 2;
         for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(me.x, me.y, (sink * 60 + k * 15) % 70, 0, 7); c.stroke(); }
         c.font = `${36 * (1 - sink)}px serif`; c.fillText('🧑', me.x, me.y);
-      } else { c.font = '36px serif'; c.fillText('🧑', me.x, me.y - 8); }
+      } else { c.font = '32px serif'; c.fillText('🧑', me.x, me.y); }
       hud.textContent = sink ? '💦 SPLASH!' : 'Stay on the ice! It melts behind the snowman.';
     });
   }

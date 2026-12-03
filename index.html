@@ -26,6 +26,10 @@ body.playing h3{margin:.2em}
 @keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
 .board{--sq:min(calc((100vh - 100px) / 8),11vw);display:grid;grid-template-columns:repeat(8,var(--sq));margin:auto;border:4px solid gold}
 .sq{width:var(--sq);height:var(--sq);font-size:calc(var(--sq) * .75);line-height:var(--sq);cursor:pointer;text-shadow:0 0 3px #000}
+/* Candy cane pieces: stripes painted through the glyph. Yours red and white, Santa's mint green and white */
+.cw,.cb{display:inline-block;color:transparent;-webkit-background-clip:text;background-clip:text;-webkit-text-stroke:1.5px #300;text-shadow:none}
+.cw{background-image:repeating-linear-gradient(45deg,#e00 0 5px,#fff 5px 10px)}
+.cb{background-image:repeating-linear-gradient(45deg,#086 0 5px,#fff 5px 10px)}
 .light{background:#f0d9b5}.dark{background:#b58863}.sel{background:#f66}.tgt{background:#7e7}
 </style>
 </head>
@@ -439,7 +443,7 @@ piano: {
 
 chess: {
   name: '♟️ Chess vs Santa',
-  rules: 'You are white. Click a piece, then click its destination. Santa plays at roughly 750 Elo. Checkmate him to win. Draws go to Santa.',
+  rules: 'You are the red candy canes, Santa is the mint ones. Click or drag a piece to move it. Checkmate him to win. Draws go to Santa.',
   async play(el, id) {
     el.innerHTML = '<h3><span id="hud">Loading chess...</span><button id="resign" style="font-size:.8em;padding:.1em .6em;margin:0 0 0 1em">Resign 🏳️</button></h3><div class="board" id="board"></div>';
     let Chess;
@@ -483,7 +487,7 @@ chess: {
       g.board().forEach((row, r) => row.forEach((p, f) => {
         const sq = 'abcdefgh'[f] + (8 - r), d = document.createElement('div');
         d.className = `sq ${(r + f) % 2 ? 'dark' : 'light'}${sq == sel ? ' sel' : ''}${targets.includes(sq) ? ' tgt' : ''}`;
-        if (p) { d.textContent = glyph[p.type] + '︎'; d.style.color = p.color == 'w' ? '#fff' : '#000'; }
+        if (p) d.innerHTML = `<span class="${p.color == 'w' ? 'cw' : 'cb'}">${glyph[p.type]}︎</span>`;
         d.onclick = () => click(sq);
         // Drag and drop: picking up a piece selects it, dropping on a square tries the move
         if (p && p.color == 'w') d.draggable = true;
@@ -517,7 +521,7 @@ chess: {
 
 sled: {
   name: '🛷 Sled Showdown',
-  rules: 'First person! ←/→ steer, ↑ tuck for speed, ↓ brake. Race Santa to the bottom of the hill. Draft behind sleds for speed, and hit them square from behind to bump draft (you both speed up). Clip a sleigh from the side and it launches forward with a 50% chance to throw the rider out. Run over a fallen rider and you flip: Santa wins. Santa gets a 20m head start and loves knocking riders out in front of you.',
+  rules: 'First person! ←/→ steer, ↑ tuck for speed, ↓ brake. Race Santa to the bottom of the hill. Draft behind sleds for speed, and hit them square from behind to bump draft (you both speed up). Clip a sleigh from the side and it launches forward with a 50% chance to throw the rider out. Run over a fallen rider and you flip: Santa wins. If Santa falls out, you win. Santa gets a 20m head start and loves knocking riders out in front of you.',
   play(el, id) {
     const W = 800, H = 500, HOR = 170, F = 320, CAM = 1.3, FINISH = 900;
     el.innerHTML = '<h3 id="hud"></h3>';
@@ -525,8 +529,9 @@ sled: {
     const rnd = (a, b) => a + Math.random() * (b - a);
     const clamp = (v, a, z) => Math.max(a, Math.min(z, v));
     // World: x = left/right (-10..10), z = metres down the hill
-    const me = { x: 0, z: 0, v: 0, rider: true, cd: 0 };
-    const santa = { x: 1.6, z: 20, v: 0, rider: true, cd: 0, down: 0, plan: 3, target: null, hunt: 0 };
+    // Both launch at 45 (top cruising speed is ~26) so you reach the pack fast; it bleeds off over ~10s
+    const me = { x: 0, z: 0, v: 45, rider: true, cd: 0 };
+    const santa = { x: 1.6, z: 20, v: 45, rider: true, cd: 0, down: 0, plan: 3, target: null, hunt: 0 };
     const faces = ['🧑', '🧒', '👧', '👴', '👵', '🧔'];
     // A crowded pack: 6 fast ones start behind you and come past, the rest are spread just ahead at mixed speeds
     const npcs = Array.from({ length: 32 }, (_, i) => {
@@ -535,7 +540,7 @@ sled: {
     });
     const sleds = [me, santa, ...npcs], bodies = [], flakes = [];
     const marks = Array.from({ length: 500 }, () => ({ x: rnd(-10, 10), z: rnd(0, FINISH + 60) }));
-    let clock = -3, flip = 0, shake = 0;
+    let clock = -3, flip = 0, shake = 0, santaFell = false;
     // Emoji drawn once into small canvases, then scaled: drawing huge emoji text every frame ran at 3 fps
     const icons = {};
     const icon = e => icons[e] ||= (() => {
@@ -594,7 +599,7 @@ sled: {
             // Wipeout: sleigh spins sideways and stops dead, rider tumbles right beside it. No knockback, so it is hard to dodge.
             front.rider = false; front.v = front.base = 0;
             bodies.push({ x: front.x, z: front.z + .3, side: Math.random() < .5 ? -1 : 1, santa: front == santa });
-            if (front == santa) { santa.down = 2; santa.target = null; }
+            if (front == santa) santaFell = true; // Santa out of his sleigh = you win
             beep(500, .2, 'triangle');
           }
         }
@@ -672,6 +677,7 @@ sled: {
       }
       clock += dt;
       if (clock > 0) update(dt);
+      if (santaFell) return finish(true, 'Santa fell out of his sleigh! You win!');
       draw(0);
       const lead = me.z - santa.z;
       hud.textContent = `${Math.max(0, FINISH - me.z | 0)}m to go | ${me.bump > 0 ? '💥 BUMP DRAFT! | ' : me.draft ? '💨 DRAFTING | ' : ''}` + (santa.down ? 'Santa fell out! 🤣' : lead < 0 ? `Santa ahead by ${-lead | 0}m` : `You lead by ${lead | 0}m`);

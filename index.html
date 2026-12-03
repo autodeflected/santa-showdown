@@ -18,9 +18,19 @@ h1{font-size:3em;margin:.3em 0;color:gold;text-shadow:3px 3px 0 #c00,6px 6px 0 #
 button{font:inherit;font-size:1.3em;padding:.4em 1em;margin:.4em;border:4px solid gold;border-radius:12px;background:#c00;color:#fff;cursor:pointer}
 button:hover{background:#080}
 input{font:inherit;font-size:1.5em;width:4em;text-align:center}
-canvas{display:block;margin:auto;box-sizing:border-box;border:4px solid gold;background:#113}
+canvas{display:block;margin:auto;box-sizing:border-box;border:4px solid gold;background:#113;touch-action:none}
+/* Phones: on-screen controls fixed to the bottom while a game runs (only shown on touch screens) */
+#pad{position:fixed;left:0;right:0;bottom:0;height:var(--pad,0px);display:flex;justify-content:space-between;align-items:center;padding:0 12px;box-sizing:border-box;z-index:3;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad button{margin:0;padding:0;width:64px;height:64px;font-size:28px;border-radius:50%;touch-action:none}
+#pad .grp{display:flex;gap:12px}#pad .grp.v{flex-direction:column;gap:8px}
+#pad .fire{width:96px;height:96px;font-size:40px}
+#pad .stick{width:130px;height:130px;border-radius:50%;background:#fff3;border:4px solid gold;position:relative;touch-action:none}
+#pad .knob{position:absolute;left:33px;top:33px;width:56px;height:56px;border-radius:50%;background:#c00;border:3px solid gold;pointer-events:none}
+@media (max-width:600px){h1{font-size:1.8em}.panel{margin:.5em;padding:.6em}button{font-size:1.1em}}
+/* Phones: plain system font instead of Comic Sans (most phones don't have it and fall back to an odd script font) */
+@media (pointer:coarse),(max-width:600px){body,button,input{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
 body.playing h1,body.playing .lights{display:none}
-body.playing .panel{max-width:none;height:100vh;margin:0;padding:.3em;box-sizing:border-box;border-width:4px;border-radius:0;display:flex;flex-direction:column;justify-content:center;align-items:center}
+body.playing .panel{max-width:none;height:100vh;height:100dvh;margin:0;padding:.3em .3em calc(.3em + var(--pad,0px));box-sizing:border-box;border-width:4px;border-radius:0;display:flex;flex-direction:column;justify-content:center;align-items:center}
 body.playing h3{margin:.2em}
 .snow{position:fixed;top:-2em;pointer-events:none;animation:fall linear infinite}
 @keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
@@ -69,8 +79,53 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys[e.key] = false);
 
-function setPlaying(v) { playing = v; document.body.classList.toggle('playing', v); }
+function setPlaying(v) { playing = v; document.body.classList.toggle('playing', v); if (!v) showPad(null); }
+// Touch controls: each button presses the same key the keyboard would, so the games need no changes
+const touch = matchMedia('(pointer: coarse)').matches || location.search.includes('touch'); // ?touch forces the controls on, for testing
+const PADS = { snake: 'dpad', sled: 'stick+', kart: 'stick+', pond: 'stick', galaga: 'fire' }; // piano: tap the lanes; cookies and chess: tap the board
+const pad = document.createElement('div'); pad.id = 'pad'; document.body.append(pad);
+function showPad(kind) {
+  pad.innerHTML = '';
+  document.body.style.setProperty('--pad', touch && kind ? '150px' : '0px');
+  if (!touch || !kind) return;
+  const btn = (label, key, cls = '') => {
+    const b = document.createElement('button'); b.textContent = label; b.className = cls;
+    b.onpointerdown = e => { e.preventDefault(); keys[key] = true; onKey && onKey({ key, repeat: false }); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => keys[key] = false;
+    return b;
+  };
+  const grp = (cls, ...bs) => { const g = document.createElement('div'); g.className = 'grp ' + cls; g.append(...bs); return g; };
+  if (kind.startsWith('stick')) {
+    // Joystick: drag the knob; past 15px in a direction it holds that arrow key (diagonals hold two)
+    const base = document.createElement('div'), knob = document.createElement('div');
+    base.className = 'stick'; knob.className = 'knob'; base.append(knob);
+    const st = {};
+    const set = (k, v) => { if (st[k] != v) { st[k] = v; keys[k] = v; if (v && onKey) onKey({ key: k, repeat: false }); } };
+    const move = e => {
+      const b = base.getBoundingClientRect();
+      let dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+      const d = Math.hypot(dx, dy); if (d > 45) { dx *= 45 / d; dy *= 45 / d; }
+      knob.style.transform = `translate(${dx}px,${dy}px)`;
+      set('ArrowLeft', dx < -15); set('ArrowRight', dx > 15); set('ArrowUp', dy < -15); set('ArrowDown', dy > 15);
+    };
+    let pid = null; // the finger steering the stick; capture keeps it tracked even if it slides off the base
+    base.onpointerdown = e => { e.preventDefault(); pid = e.pointerId; try { base.setPointerCapture(pid); } catch {} move(e); };
+    base.onpointermove = e => { if (e.pointerId === pid) move(e); };
+    base.onpointerup = base.onpointercancel = e => { if (e.pointerId !== pid) return; pid = null; knob.style.transform = ''; ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].forEach(k => set(k, false)); };
+    pad.append(base);
+    if (kind == 'stick+') pad.append(grp('v', btn('▲', 'ArrowUp'), btn('▼', 'ArrowDown'))); // gas/tuck and brake for the other thumb
+    return;
+  }
+  pad.append(grp('', btn('◀', 'ArrowLeft'), btn('▶', 'ArrowRight')));
+  pad.append(kind == 'fire' ? grp('', btn('🔥', ' ', 'fire')) : grp('v', btn('▲', 'ArrowUp'), btn('▼', 'ArrowDown')));
+}
+function startGame(g) {
+  fullscreen(); panel.innerHTML = ''; setPlaying(true);
+  showPad(PADS[Object.keys(GAMES).find(k => GAMES[k] == g)]);
+  g.play(panel, ++runId);
+}
 $('#fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+if (!document.documentElement.requestFullscreen) $('#fs').style.display = 'none'; // iPhone Safari has no fullscreen
 const fullscreen = () => document.fullscreenElement || document.documentElement.requestFullscreen?.().catch(() => {});
 function show(html, on = {}) {
   panel.innerHTML = html;
@@ -88,7 +143,8 @@ function loop(id, fn) {
 function makeCanvas(el, w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h; el.append(c);
-  c.style.width = `min(100%, calc((100vh - 70px) * ${w / h}))`;
+  c.style.width = `min(100%, calc((100vh - 70px - var(--pad, 0px)) * ${w / h}))`;
+  c.style.width = `min(100%, calc((100dvh - 70px - var(--pad, 0px)) * ${w / h}))`;
   return c.getContext('2d');
 }
 
@@ -98,7 +154,7 @@ const untilAge = () => Math.max(age, 18) + wins;
 
 function startScreen() {
   wins = 0; deck = []; chessPlayed = false;
-  show(`<h2>How old are you?</h2><input id="age" type="number" min="1" max="120" value="${localStorage.santaAge || 10}"><br>
+  show(`<h2>How old are you?</h2><input id="age" type="number" min="1" max="120" value="${localStorage.santaAge || 21}"><br>
     <button id="go">Face Santa!</button><p id="msg"></p>
     <p>Beat Santa to earn an extra year of presents. Cash out any time.<br>Lose once and your bonus years melt. ☃️</p>`, {
     go() {
@@ -130,7 +186,7 @@ function nextGame() {
     g = GAMES[deck.pop()];
   }
   show(`<h2>${g.name}</h2><p>${g.rules}</p><button id="ready">Ready!</button>`, {
-    ready() { fullscreen(); panel.innerHTML = ''; setPlaying(true); g.play(panel, ++runId); }
+    ready() { startGame(g); }
   });
 }
 
@@ -176,7 +232,7 @@ cookies: {
     let score = 0, spawnIn = .8, santaIn = 2, beat = 0, scare = 0;
     const crumbs = [];
     const toCanvas = e => { const b = c.canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; };
-    c.canvas.onmousemove = e => {
+    c.canvas.onpointermove = e => {
       const p = toCanvas(e), now = performance.now(), dt = Math.max(.008, (now - m.t) / 1000);
       m.vx = m.vx * .7 + (p.x - m.x) / dt * .3; m.vy = m.vy * .7 + (p.y - m.y) / dt * .3;
       Object.assign(m, p, { t: now });
@@ -189,8 +245,9 @@ cookies: {
       s.buffer = b; g.gain.value = .3; s.connect(g).connect(audio.destination); s.start();
       beep(90, .8, 'sawtooth');
     };
-    c.canvas.onmousedown = e => {
+    c.canvas.onpointerdown = e => {
       if (scare) return;
+      c.canvas.onpointermove(e);
       const p = toCanvas(e);
       const h = holes.find(h => h.kind && h.up > .5 && Math.hypot(h.x - p.x, top(h) - p.y) < 55);
       if (!h) return;
@@ -421,6 +478,8 @@ piano: {
       if (n) { n.hit = true; hits++; beep(n.f, .3, 'triangle'); }
       else { wrong++; beep(110, .08, 'sawtooth'); }
     };
+    // Touch or click a lane to play it (phones tap where the note lands)
+    c.canvas.onpointerdown = e => { const b = c.canvas.getBoundingClientRect(); onKey({ key: String(3 + Math.min(6, (e.clientX - b.left) / b.width * 7 | 0)), repeat: false }); };
     loop(id, dt => {
       time += dt;
       c.fillStyle = '#113'; c.fillRect(0, 0, W, H);
@@ -1041,10 +1100,10 @@ kart: {
 const devGame = GAMES[(location.hash.match(/^#dev=(\w+)/) || [])[1]];
 function devStart() {
   show(`<h2>🛠️ DEV MODE: ${devGame.name}</h2><p>${devGame.rules}</p><button id="ready">Ready!</button>`, {
-    ready() { audio ||= new AudioContext(); fullscreen(); panel.innerHTML = ''; setPlaying(true); devGame.play(panel, ++runId); }
+    ready() { audio ||= new AudioContext(); startGame(devGame); }
   });
 }
-if (devGame) { age = +localStorage.santaAge || 18; devStart(); } else startScreen();
+if (devGame) { age = +localStorage.santaAge || 21; devStart(); } else startScreen();
 </script>
 </body>
 </html>

@@ -916,6 +916,9 @@ kart: {
     me.v = 0; me.a = me.va = heading(me.th, me.off); // a = where the kart points, va = where it actually travels
     let grassT = 0; const dirt = [];
     let missed = false; // crossed the finish on the grass: doesn't count until you come back and cross on the road
+    // Santa contact physics: knocks push him sideways (offV) and change his speed (vB); a hit from you gives him a grudge
+    santa.offV = 0; santa.vB = 0; santa.latV = 0;
+    let grudge = -1, revenge = 0; // grudge: seconds until he comes for payback (-1 = none); revenge: seconds left trying to ram you
     let santaCut = 0, santaCD = 2.5; // Santa's grass shortcut: time left in the current cut, and time until he may cut again
     const spray = (x, y, a, va, v) => { // dirt from a kart on grass: a rut plus flying clods
       const bx = x - Math.cos(a) * 12, by = y - Math.sin(a) * 12;
@@ -951,7 +954,17 @@ kart: {
         if (santa.th > GOAL - .5) santaCut = Math.min(santaCut, 0); // no grass on the run to the flag: he finishes on the road
         if (gap <= 0 && santaCut <= 0 && santa.th < GOAL - 1.5 && (santaCD -= dt * (1 - gap * 7)) <= 0) { santaCut = .9; santaCD = 2.5 + Math.random() * 1.5; }
         santaCut -= dt;
-        santa.off += ((santaCut > 0 ? -115 : -30) - santa.off) * Math.min(1, 6 * dt);
+        // Payback: once the grudge timer runs out and you are close, he steers into your line and rams you
+        const pc = pos(me.th, 0), meOff = Math.hypot(me.x - cx, me.y - cy) - Math.hypot(pc.x - cx, pc.y - cy);
+        if (grudge > 0) grudge -= dt;
+        if (grudge > -1 && grudge <= 0 && Math.abs(gap) < .35) { revenge = 4; grudge = -1; }
+        if (revenge > 0) revenge -= dt;
+        const lane = santaCut > 0 ? -115 : revenge > 0 ? meOff : -30;
+        const offBefore = santa.off;
+        santa.off += (lane - santa.off) * Math.min(1, (Math.abs(santa.offV) > 20 ? 1.5 : revenge > 0 ? 3 : 6) * dt) + santa.offV * dt;
+        santa.off = Math.max(-140, Math.min(90, santa.off));
+        santa.latV = (santa.off - offBefore) / dt; // sideways speed, so his swerves hit you
+        santa.offV *= Math.pow(.05, dt); santa.vB *= Math.pow(.3, dt);
         const prevTh = me.th;
         me.th += wrap(Math.atan2((cy - me.y) / RY, (me.x - cx) / RX) - wrap(me.th));
         if (prevTh < GOAL && me.th >= GOAL && !onTrack(me.x, me.y)) missed = true;
@@ -961,10 +974,33 @@ kart: {
           let v = r.v;
           // Santa rubber-bands: cruises at 170, ramps toward 210 as you close in, 215 once you pass (your max is 240)
           if (r == santa) v = santaCut > 0 ? 225 : gap <= 0 ? 215 : gap < .8 ? 170 + 40 * (1 - gap / .8) : 170;
+          if (r == santa && revenge > 0) v = gap > 0 ? Math.max(120, me.v - 15) : me.v + 30; // lets you catch up, or charges from behind
+          if (r == santa) v = Math.max(40, v + santa.vB);
           r.th += v * dt / Math.hypot((RX + r.off) * Math.sin(r.th), (RY + r.off) * Math.cos(r.th));
           Object.assign(r, pos(r.th, r.off));
           if (r == santa && !onTrack(r.x, r.y)) { const h = heading(r.th, r.off) - .4; spray(r.x, r.y, h, h + .4, v); }
-          if (Math.hypot(r.x - me.x, r.y - me.y) < 22) {
+          const d = Math.hypot(r.x - me.x, r.y - me.y);
+          if (d < 22 && r == santa) {
+            // Equal-mass bump along the contact line: you keep your momentum minus what you hand to him, and vice versa
+            const nx = (me.x - r.x) / (d || 1), ny = (me.y - r.y) / (d || 1), h = heading(r.th, r.off);
+            const ux = Math.cos(r.th), uy = -Math.sin(r.th); // direction that increases Santa's lane offset
+            const svx = Math.cos(h) * v + ux * santa.latV, svy = Math.sin(h) * v + uy * santa.latV;
+            let pvx = Math.cos(me.va) * me.v, pvy = Math.sin(me.va) * me.v;
+            const sep = (22 - d) / 2;
+            me.x += nx * sep; me.y += ny * sep; santa.off -= sep * (nx * ux + ny * uy);
+            const rel = (pvx - svx) * nx + (pvy - svy) * ny;
+            if (rel < 0) {
+              const j = -rel * .8; // restitution 0.6
+              const mine = -(pvx * nx + pvy * ny) > svx * nx + svy * ny; // you were the one driving into him
+              pvx += j * nx; pvy += j * ny;
+              me.v = Math.hypot(pvx, pvy); me.va = Math.atan2(pvy, pvx); // nose stays put, so a hard hit sends you sliding
+              santa.vB += -j * (nx * Math.cos(h) + ny * Math.sin(h));
+              santa.offV += -j * (nx * ux + ny * uy) * 1.3;
+              beep(120, .12, 'square');
+              if (revenge > 0) revenge = 0; // payback delivered
+              else if (mine && grudge < 0) grudge = 6 + Math.random() * 8;
+            }
+          } else if (d < 22) {
             const k = Math.atan2(me.y - r.y, me.x - r.x);
             me.x = r.x + Math.cos(k) * 22; me.y = r.y + Math.sin(k) * 22; me.v *= .7;
           }
@@ -991,7 +1027,7 @@ kart: {
       if (clock < 0) { c.font = 'bold 120px sans-serif'; c.fillText(Math.ceil(-clock), cx - 35, cy + 40); }
       const place = 1 + racers.filter(r => r.th > me.th).length;
       const lap = Math.min(3, Math.max(1, Math.floor(me.th / (2 * Math.PI)) + 1));
-      hud.textContent = missed ? '🚩 Missed the finish! Go back and cross the line on the road!' : `Lap ${lap}/3 | Place ${place}/10 | ${gap > 0 ? 'Santa is ahead!' : 'You are beating Santa!'}`;
+      hud.textContent = revenge > 0 ? '😠 SANTA IS COMING FOR PAYBACK!' : missed ? '🚩 Missed the finish! Go back and cross the line on the road!' : `Lap ${lap}/3 | Place ${place}/10 | ${gap > 0 ? 'Santa is ahead!' : 'You are beating Santa!'}`;
       if (me.th >= GOAL || (santa.th >= GOAL && onTrack(santa.x, santa.y))) finish(me.th > santa.th, `You finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'}.`);
     });
   }

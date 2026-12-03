@@ -224,7 +224,7 @@ cookies: {
         const lead = .12 + Math.random() * .35, px = m.x + m.vx * lead, py = m.y + m.vy * lead;
         const near = holes.filter(h => h.kind != 'santa').sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py));
         const h = near[Math.random() < .75 ? 0 : 1];
-        if (h.kind == 'cookie') h.tell = .2 + Math.random() * .15; // twitches, then turns
+        if (h.kind == 'cookie') h.tell = .05 + Math.random() * .04; // quick twitch, then turns
         else Object.assign(h, { kind: 'santa', up: 0, life: .7 + Math.random() * .5, tell: 0 });
         santaIn = 1 + Math.random() * 2;
       }
@@ -233,7 +233,7 @@ cookies: {
         // Your cursor closing in on a cookie: 30% of the time it snaps into Santa with only a split-second twitch
         if (h.kind == 'cookie' && !h.rolled && !h.tell && h.up > .5 && Math.hypot(m.x - h.x, m.y - top(h)) < 70) {
           h.rolled = true;
-          if (Math.random() < .3) h.tell = .1 + Math.random() * .05;
+          if (Math.random() < .3) h.tell = .03 + Math.random() * .02;
         }
         if (h.tell > 0 && (h.tell -= dt) <= 0) { Object.assign(h, { kind: 'santa', life: .7 + Math.random() * .5, tell: 0 }); beep(70, .4, 'sawtooth'); }
         h.life -= dt;

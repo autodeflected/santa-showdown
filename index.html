@@ -551,13 +551,17 @@ sled: {
       return o;
     })();
     // Draft: tucked in 1.5-10m (22m for you) behind a riding sled, in its lane, cuts wind for +4 top speed
-    const drafting = (s, range = 10) => sleds.some(o => o != s && o.rider && Math.abs(o.x - s.x) < 1 && o.z - s.z > 1.5 && o.z - s.z < range);
+    const draftGap = (s, range) => { let g = Infinity; for (const o of sleds) if (o != s && o.rider && Math.abs(o.x - s.x) < 1 && o.z - s.z > 1.5 && o.z - s.z < range) g = Math.min(g, o.z - s.z); return g; };
+    const drafting = (s, range = 10) => draftGap(s, range) < Infinity;
     const ease = (s, goal, up, down) => s.v += s.v < goal ? Math.min(up, goal - s.v) : Math.max(-down, goal - s.v);
 
     const update = dt => {
       // You
-      me.draft = !keys.ArrowDown && drafting(me, 22); // your draft pulls from up to 22m back (Santa's only 10m) me.bump = (me.bump || 0) - dt;
-      ease(me, (keys.ArrowDown ? 12 : keys.ArrowUp ? 26 : 22.5) + (me.draft ? 4 : 0), 3 * dt, (keys.ArrowDown ? 10 : 2) * dt);
+      // Your draft pulls from up to 22m back (Santa's only 10m): +1 speed at 22m, rising to +6 when you are right behind
+      const dg = keys.ArrowDown ? Infinity : draftGap(me, 22);
+      me.draft = dg < Infinity ? 1 + 5 * (1 - (dg - 1.5) / 20.5) : 0;
+      me.bump = (me.bump || 0) - dt;
+      ease(me, (keys.ArrowDown ? 12 : keys.ArrowUp ? 26 : 22.5) + me.draft, 3 * dt, (keys.ArrowDown ? 10 : 2) * dt);
       me.x = clamp(me.x + ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 7 * dt, -10, 10);
       if (Math.abs(me.x) > 9.5) me.v -= 6 * dt; // scraping the tree line
       me.z += me.v * dt;
@@ -688,7 +692,7 @@ sled: {
       if (santaFell) return finish(true, 'Santa fell out of his sleigh! You win!');
       draw(0);
       const lead = me.z - santa.z;
-      hud.textContent = `${Math.max(0, FINISH - me.z | 0)}m to go | ${me.bump > 0 ? '💥 BUMP DRAFT! | ' : me.draft ? '💨 DRAFTING | ' : ''}` + (santa.down ? 'Santa fell out! 🤣' : lead < 0 ? `Santa ahead by ${-lead | 0}m` : `You lead by ${lead | 0}m`);
+      hud.textContent = `${Math.max(0, FINISH - me.z | 0)}m to go | ${me.bump > 0 ? '💥 BUMP DRAFT! | ' : me.draft ? `💨 DRAFTING +${me.draft.toFixed(1)} | ` : ''}` + (santa.down ? 'Santa fell out! 🤣' : lead < 0 ? `Santa ahead by ${-lead | 0}m` : `You lead by ${lead | 0}m`);
       if (me.z >= FINISH || santa.z >= FINISH) finish(me.z >= santa.z, me.z >= santa.z ? 'You beat Santa to the bottom!' : 'Santa reached the bottom first.');
     });
   }

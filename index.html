@@ -1035,7 +1035,14 @@ kart: {
 
 };
 
-startScreen();
+// Direct link to one game: index.html#kart, #sled, #snake, #cookies, #piano, #chess, #galaga, #pond
+const direct = GAMES[location.hash.slice(1)];
+if (direct) {
+  age = +localStorage.santaAge || 18;
+  show(`<h2>${direct.name}</h2><p>${direct.rules}</p><button id="ready">Ready!</button>`, {
+    ready() { audio ||= new AudioContext(); fullscreen(); panel.innerHTML = ''; setPlaying(true); direct.play(panel, ++runId); }
+  });
+} else startScreen();
 </script>
 </body>
 </html>

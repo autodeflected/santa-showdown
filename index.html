@@ -143,7 +143,7 @@ function finish(win, msg = '') {
       <button id="next">Keep Going 🎅</button><button id="cash">Cash Out 💰</button>`, { next: nextGame, cash: () => end(true) });
   } else {
     [400, 300, 200].forEach((f, i) => setTimeout(() => beep(f, .25, 'sawtooth'), i * 200));
-    show(`<h2>😈 Santa wins!</h2><p>${msg}</p>
+    show(`<h2>🎅 Santa wins!</h2><p>${msg}</p>
       <p>${wins ? `Your ${wins} bonus year${wins == 1 ? '' : 's'} melted like a snowman in July.` : ''}</p>
       <button id="ok">Continue</button>`, { ok() { wins = 0; end(false); } });
   }
@@ -377,7 +377,7 @@ snake: {
       c.fillStyle = me.dead ? '#363' : 'lime'; for (const p of me.body) c.fillRect(p.x * C + 1, p.y * C + 1, C - 2, C - 2);
       c.fillStyle = '#f33'; for (const p of sa.body) c.fillRect(p.x * C + 1, p.y * C + 1, C - 2, C - 2);
       c.font = '18px serif'; c.fillText('🎅', sa.body[0].x * C, sa.body[0].y * C + 17);
-      hud.textContent = `You ${me.score} 🍎 | Santa ${sa.score} 🍎 | ` + (sa.dead ? `Santa crashed! Get ${sa.score + 1} to win` : me.dead ? `You crashed! Santa needs ${me.score + 1} to win...` : `⏱ ${Math.max(0, Math.ceil(time))}` + (hunt ? ' | 😈 SANTA IS HUNTING YOU!' : ''));
+      hud.textContent = `You ${me.score} 🍎 | Santa ${sa.score} 🍎 | ` + (sa.dead ? `Santa crashed! Get ${sa.score + 1} to win` : me.dead ? `You crashed! Santa needs ${me.score + 1} to win...` : `⏱ ${Math.max(0, Math.ceil(time))}` + (hunt ? ' | 🎯 SANTA IS HUNTING YOU!' : ''));
       const r = result();
       if (r !== null) finish(r, `${{ me: 'You crashed first. ', sa: 'Santa crashed first. ', both: 'Head-on crash! ' }[firstDead] || 'Time up. '}${boomed ? '💥 BOOM! ' : ''}Score ${me.score}-${sa.score}`);
     });

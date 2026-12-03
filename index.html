@@ -62,7 +62,7 @@ body.playing h3{margin:.2em}
 const $ = s => document.querySelector(s);
 // Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
 // if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
-const BUILD = '20261203183637';
+const BUILD = '20261203183854';
 fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
   const live = (t.match(/const BUILD = '(\w+)'/) || [])[1], q = new URLSearchParams(location.search);
   if (live && live != BUILD && q.get('v') != live) { q.set('v', live); location.replace(location.pathname + '?' + q + location.hash); }
@@ -213,7 +213,7 @@ function startScreen() {
 function hub() {
   const gifts = '🎁'.repeat(kidYears() + wins);
   show(`<h2>Santa visits until you turn <span style="color:gold">${untilAge()}</span></h2>
-    <p>${kidYears() ? `${kidYears()} kid years already guaranteed. ` : ''}${wins} bonus year${wins == 1 ? '' : 's'} won.</p>
+    <p>${kidYears() ? `${kidYears()} free years already guaranteed. ` : ''}${wins} bonus year${wins == 1 ? '' : 's'} won.</p>
     <div style="font-size:1.6em;word-wrap:break-word">${gifts || 'No presents yet... 😢'}</div>
     <button id="next">Challenge Santa 🎅</button>${wins ? '<button id="cash">Cash Out 💰</button>' : ''}`,
     { next: nextGame, ...(wins && { cash: () => end(true) }) });
@@ -253,7 +253,7 @@ function finish(win, msg = '') {
 function end(cashed) {
   show(`<h2>${cashed ? '💰 Cashed out!' : 'Game over'}</h2>
     <h2>You get presents for <span style="color:gold;font-size:1.5em">${wins}</span> more year${wins == 1 ? '' : 's'}!</h2>
-    <p>${kidYears() ? `Plus your ${kidYears()} kid years. ` : ''}Santa visits until you turn ${untilAge()}.</p>
+    <p>${kidYears() ? `Plus your ${kidYears()} free years. ` : ''}Santa visits until you turn ${untilAge()}.</p>
     ${wins ? '' : '<p>Coal for you. 🪨</p>'}
     <button id="again">Play again</button>`, { again: startScreen });
 }

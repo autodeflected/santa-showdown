@@ -575,7 +575,7 @@ sled: {
         let goal = santa.target ? santa.target.x : behind > 0 ? (behind < 3 ? me.x + (santa.x < me.x ? -2 : 2) : me.x) : Math.sin(clock * .4) * 4;
         for (const b of bodies) if (b.z > santa.z && b.z < santa.z + 20 && Math.abs(b.x - santa.x) < 1.5) goal = santa.x + (b.x < santa.x ? 3 : -3);
         santa.x = clamp(santa.x + clamp(goal - santa.x, -4 * dt, 4 * dt), -9.5, 9.5);
-        ease(santa, (santa.target ? santa.target.v + 7 : behind > 8 ? 27.5 : behind > 0 ? 25 : 23) /* behind: chase until he reaches your draft */ + (drafting(santa) ? 4 : 0), 3 * dt, 2 * dt);
+        ease(santa, (santa.target ? santa.target.v + 7 : behind > 8 ? 27.5 : behind > 0 ? 25 : behind < -25 ? 23 - Math.min(6, (-behind - 25) * .15) : 23) /* more than 25m ahead: eases off, down to 17 */ /* behind: chase until he reaches your draft */ + (drafting(santa) ? 4 : 0), 3 * dt, 2 * dt);
         santa.z += santa.v * dt;
       }
       for (const n of npcs) {
@@ -946,7 +946,8 @@ kart: {
           if (r == me) continue;
           let v = r.v;
           // Santa rubber-bands: cruises at 170, ramps toward 210 as you close in, 215 once you pass (your max is 240)
-          if (r == santa) v = santaCut > 0 ? 225 : gap <= 0 ? 215 : gap < .8 ? 170 + 40 * (1 - gap / .8) : 170;
+          // Far ahead (over 1.2 rad, about 1/5 lap) he eases off, down to 130, so you stay in the race
+          if (r == santa) v = santaCut > 0 ? 225 : gap <= 0 ? 215 : gap < .8 ? 170 + 40 * (1 - gap / .8) : gap > 1.2 ? 170 - Math.min(40, (gap - 1.2) * 50) : 170;
           r.th += v * dt / Math.hypot((RX + r.off) * Math.sin(r.th), (RY + r.off) * Math.cos(r.th));
           Object.assign(r, pos(r.th, r.off));
           if (r == santa && !onTrack(r.x, r.y)) { const h = heading(r.th, r.off) - .4; spray(r.x, r.y, h, h + .4, v); }

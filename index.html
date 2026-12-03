@@ -946,8 +946,7 @@ kart: {
           if (r == me) continue;
           let v = r.v;
           // Santa rubber-bands: cruises at 170, ramps toward 210 as you close in, 215 once you pass (your max is 240)
-          // Far ahead (over 1.2 rad, about 1/5 lap) he eases off, down to 130, so you stay in the race
-          if (r == santa) v = santaCut > 0 ? 225 : gap <= 0 ? 215 : gap < .8 ? 170 + 40 * (1 - gap / .8) : gap > 1.2 ? 170 - Math.min(40, (gap - 1.2) * 50) : 170;
+          if (r == santa) v = santaCut > 0 ? 225 : gap <= 0 ? 215 : gap < .8 ? 170 + 40 * (1 - gap / .8) : 170;
           r.th += v * dt / Math.hypot((RX + r.off) * Math.sin(r.th), (RY + r.off) * Math.cos(r.th));
           Object.assign(r, pos(r.th, r.off));
           if (r == santa && !onTrack(r.x, r.y)) { const h = heading(r.th, r.off) - .4; spray(r.x, r.y, h, h + .4, v); }

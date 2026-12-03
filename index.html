@@ -550,13 +550,13 @@ sled: {
       const x = o.getContext('2d'); x.font = '110px serif'; x.textAlign = 'center'; x.textBaseline = 'bottom'; x.fillText(e, 64, 124);
       return o;
     })();
-    // Draft: tucked in 1.5-10m behind a riding sled, in its lane, cuts wind for +4 top speed
-    const drafting = s => sleds.some(o => o != s && o.rider && Math.abs(o.x - s.x) < 1 && o.z - s.z > 1.5 && o.z - s.z < 10);
+    // Draft: tucked in 1.5-10m (22m for you) behind a riding sled, in its lane, cuts wind for +4 top speed
+    const drafting = (s, range = 10) => sleds.some(o => o != s && o.rider && Math.abs(o.x - s.x) < 1 && o.z - s.z > 1.5 && o.z - s.z < range);
     const ease = (s, goal, up, down) => s.v += s.v < goal ? Math.min(up, goal - s.v) : Math.max(-down, goal - s.v);
 
     const update = dt => {
       // You
-      me.draft = !keys.ArrowDown && drafting(me); me.bump = (me.bump || 0) - dt;
+      me.draft = !keys.ArrowDown && drafting(me, 22); // your draft pulls from up to 22m back (Santa's only 10m) me.bump = (me.bump || 0) - dt;
       ease(me, (keys.ArrowDown ? 12 : keys.ArrowUp ? 26 : 22.5) + (me.draft ? 4 : 0), 3 * dt, (keys.ArrowDown ? 10 : 2) * dt);
       me.x = clamp(me.x + ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 7 * dt, -10, 10);
       if (Math.abs(me.x) > 9.5) me.v -= 6 * dt; // scraping the tree line

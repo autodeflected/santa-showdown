@@ -62,7 +62,7 @@ body.playing h3{margin:.2em}
 const $ = s => document.querySelector(s);
 // Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
 // if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
-const BUILD = '20261203184426';
+const BUILD = '20261203184716';
 function checkUpdate() { // also re-run when you come back to the tab and every minute; never interrupts a game in progress
   if (playing) return;
   fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
@@ -138,7 +138,7 @@ function showPad(kind) {
     base.className = 'stick'; knob.className = 'knob'; base.append(knob); pad.append(base);
     const R = 50, st = {};
     const set = (k, v) => { if (st[k] != v) { st[k] = v; keys[k] = v; if (v && onKey) onKey({ key: k, repeat: false }); } };
-    const home = () => { base.style.left = '95px'; base.style.top = '50%'; base.classList.remove('on'); };
+    const home = () => { base.style.left = 'calc(100% - 95px)'; base.style.top = '50%'; base.classList.remove('on'); };
     let pid = null, ox = 0, oy = 0;
     const move = e => {
       let dx = e.clientX - ox, dy = e.clientY - oy;

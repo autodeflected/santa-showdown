@@ -406,7 +406,8 @@ piano: {
       t0 += parseFloat(len) * song.beat;
       return n;
     });
-    const santa = 60 + Math.random() * 21 | 0, flash = Array(7).fill(0), LW = W / 7;
+    // Santa's score: 60-80% on Jingle Bells, 30-50% on the other songs
+    const santa = (song.name == 'Jingle Bells' ? 60 : 30) + Math.random() * 21 | 0, flash = Array(7).fill(0), LW = W / 7;
     let time = 0, hits = 0, wrong = 0;
     el.innerHTML = '<h3 id="hud"></h3>';
     const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');

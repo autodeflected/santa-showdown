@@ -136,6 +136,7 @@ function nextGame() {
 
 function finish(win, msg = '') {
   runId++; setPlaying(false); onKey = null;
+  if (devGame) return show(`<h2>🛠️ DEV MODE: ${win ? 'You won' : 'Santa won'}</h2><p>${msg}</p><button id="again">Play again</button>`, { again: devStart });
   if (win) {
     wins++;
     [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f), i * 120));
@@ -1035,14 +1036,15 @@ kart: {
 
 };
 
-// Direct link to one game: index.html#kart, #sled, #snake, #cookies, #piano, #chess, #galaga, #pond
-const direct = GAMES[location.hash.slice(1)];
-if (direct) {
-  age = +localStorage.santaAge || 18;
-  show(`<h2>${direct.name}</h2><p>${direct.rules}</p><button id="ready">Ready!</button>`, {
-    ready() { audio ||= new AudioContext(); fullscreen(); panel.innerHTML = ''; setPlaying(true); direct.play(panel, ++runId); }
+// Developer test mode, separate from the real game: index.html#dev=kart (or sled, snake, cookies, piano, chess, galaga, pond).
+// Plays one game on repeat; results never touch your age, bonus years or the cash-out flow.
+const devGame = GAMES[(location.hash.match(/^#dev=(\w+)/) || [])[1]];
+function devStart() {
+  show(`<h2>🛠️ DEV MODE: ${devGame.name}</h2><p>${devGame.rules}</p><button id="ready">Ready!</button>`, {
+    ready() { audio ||= new AudioContext(); fullscreen(); panel.innerHTML = ''; setPlaying(true); devGame.play(panel, ++runId); }
   });
-} else startScreen();
+}
+if (devGame) { age = +localStorage.santaAge || 18; devStart(); } else startScreen();
 </script>
 </body>
 </html>

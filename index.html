@@ -62,11 +62,17 @@ body.playing h3{margin:.2em}
 const $ = s => document.querySelector(s);
 // Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
 // if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
-const BUILD = '20261203183854';
-fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
-  const live = (t.match(/const BUILD = '(\w+)'/) || [])[1], q = new URLSearchParams(location.search);
-  if (live && live != BUILD && q.get('v') != live) { q.set('v', live); location.replace(location.pathname + '?' + q + location.hash); }
-}).catch(() => {});
+const BUILD = '20261203184019';
+function checkUpdate() { // also re-run when you come back to the tab and every minute; never interrupts a game in progress
+  if (playing) return;
+  fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
+    const live = (t.match(/const BUILD = '(\w+)'/) || [])[1], q = new URLSearchParams(location.search);
+    if (live && live != BUILD && q.get('v') != live && !playing) { q.set('v', live); location.replace(location.pathname + '?' + q + location.hash); }
+  }).catch(() => {});
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+setInterval(checkUpdate, 60000);
 const panel = $('#panel');
 const keys = {};
 let chessPlayed = false, age = 0, wins = 0, runId = 0, deck = [], onKey = null, playing = false, audio;

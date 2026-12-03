@@ -557,9 +557,9 @@ sled: {
 
     const update = dt => {
       // You
-      // Your draft pulls from up to 22m back (Santa's only 10m): +1 speed at 22m, rising to +6 when you are right behind
+      // Your draft pulls from up to 22m back (Santa's only 10m): +1 speed at 22m, rising to +5 when you are right behind
       const dg = keys.ArrowDown ? Infinity : draftGap(me, 22);
-      me.draft = dg < Infinity ? 1 + 5 * (1 - (dg - 1.5) / 20.5) : 0;
+      me.draft = dg < Infinity ? 1 + 4 * (1 - (dg - 1.5) / 20.5) : 0;
       me.bump = (me.bump || 0) - dt;
       ease(me, (keys.ArrowDown ? 12 : keys.ArrowUp ? 26 : 22.5) + me.draft, 3 * dt, (keys.ArrowDown ? 10 : 2) * dt);
       me.x = clamp(me.x + ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 7 * dt, -10, 10);
@@ -581,8 +581,8 @@ sled: {
         let goal = santa.target ? santa.target.x : behind > 0 ? (behind < 3 ? me.x + (santa.x < me.x ? -2 : 2) : me.x) : Math.sin(clock * .4) * 4;
         for (const b of bodies) if (b.z > santa.z && b.z < santa.z + 20 && Math.abs(b.x - santa.x) < 1.5) goal = santa.x + (b.x < santa.x ? 3 : -3);
         santa.x = clamp(santa.x + clamp(goal - santa.x, -4 * dt, 4 * dt), -9.5, 9.5);
-        // Santa speeds: hunting = prey + 5; behind you = 26.5 chasing, 24 once close; ahead = 21.5, easing to 16 when 25m+ ahead; drafting +3
-        ease(santa, (santa.target ? santa.target.v + 5 : behind > 8 ? 26.5 : behind > 0 ? 24 : behind < -25 ? 21.5 - Math.min(5.5, (-behind - 25) * .15) : 21.5) + (drafting(santa) ? 3 : 0), 3 * dt, 2 * dt);
+        // Santa speeds: hunting = prey + 6; behind you = 27 chasing, 25 once close; ahead = 22.5, easing to 17 when 25m+ ahead; drafting +3.5
+        ease(santa, (santa.target ? santa.target.v + 6 : behind > 8 ? 27 : behind > 0 ? 25 : behind < -25 ? 22.5 - Math.min(5.5, (-behind - 25) * .15) : 22.5) + (drafting(santa) ? 3.5 : 0), 3 * dt, 2 * dt);
         santa.z += santa.v * dt;
       }
       for (const n of npcs) {

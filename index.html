@@ -62,7 +62,7 @@ body.playing h3{margin:.2em}
 const $ = s => document.querySelector(s);
 // Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
 // if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
-const BUILD = '20261203185029';
+const BUILD = '20261203185514';
 function checkUpdate() { // also re-run when you come back to the tab and every minute; never interrupts a game in progress
   if (playing) return;
   fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
@@ -224,15 +224,21 @@ function hub() {
 }
 
 function nextGame() {
-  // Chess is rare (10% per round) and at most once per run; the rest rotate through a shuffled deck
-  let g;
-  // Piano is also rare: 6% per round
-  if (!chessPlayed && Math.random() < .1) { chessPlayed = true; g = GAMES.chess; }
-  else if (Math.random() < .06) g = GAMES.piano;
+  // Games this browser has ever been shown. A brand-new player starts with the kart race, then gets every other
+  // game once (in random order) before chess can appear. After that: chess 10% (once per run), piano 6%, the rest a shuffled deck.
+  const seen = JSON.parse(localStorage.santaSeen || '[]');
+  const unseen = Object.keys(GAMES).filter(k => k != 'chess' && !seen.includes(k));
+  let key;
+  if (!seen.length) key = 'kart';
+  else if (unseen.length) key = unseen[Math.random() * unseen.length | 0];
+  else if (!chessPlayed && Math.random() < .1) { chessPlayed = true; key = 'chess'; }
+  else if (Math.random() < .06) key = 'piano';
   else {
     if (!deck.length) deck = Object.keys(GAMES).filter(k => k != 'chess' && k != 'piano').sort(() => Math.random() - .5);
-    g = GAMES[deck.pop()];
+    key = deck.pop();
   }
+  if (!seen.includes(key)) localStorage.santaSeen = JSON.stringify([...seen, key]);
+  const g = GAMES[key];
   show(`<h2>${g.name}</h2><p>${g.rules}</p><button id="ready">Ready!</button>`, {
     ready() { startGame(g); }
   });

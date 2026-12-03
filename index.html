@@ -31,8 +31,9 @@ canvas{display:block;margin:auto;box-sizing:border-box;border:4px solid gold;bac
 #pad button{margin:0;padding:0;width:64px;height:64px;font-size:28px;border-radius:50%;touch-action:none}
 #pad .grp{display:flex;gap:12px}#pad .grp.v{flex-direction:column;gap:8px}
 #pad .fire{width:96px;height:96px;font-size:40px}
-#pad .stick{width:130px;height:130px;border-radius:50%;background:#fff3;border:4px solid gold;position:relative;touch-action:none}
-#pad .knob{position:absolute;left:33px;top:33px;width:56px;height:56px;border-radius:50%;background:#c00;border:3px solid gold;pointer-events:none}
+#pad .stick{position:absolute;width:120px;height:120px;transform:translate(-50%,-50%);border-radius:50%;background:#fff2;border:4px solid gold;opacity:.55;pointer-events:none}
+#pad .stick.on{opacity:1}
+#pad .knob{position:absolute;left:calc(50% - 30px);top:calc(50% - 30px);width:60px;height:60px;border-radius:50%;background:#c00;border:3px solid gold}
 @media (max-width:600px){h1{font-size:1.8em}.panel{margin:.5em;padding:.6em}button{font-size:1.1em}}
 /* Phones: plain system font instead of Comic Sans (most phones don't have it and fall back to an odd script font) */
 @media (pointer:coarse),(max-width:600px){body,button,input{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
@@ -61,7 +62,7 @@ body.playing h3{margin:.2em}
 const $ = s => document.querySelector(s);
 // Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
 // if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
-const BUILD = '20261203183524';
+const BUILD = '20261203183637';
 fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
   const live = (t.match(/const BUILD = '(\w+)'/) || [])[1], q = new URLSearchParams(location.search);
   if (live && live != BUILD && q.get('v') != live) { q.set('v', live); location.replace(location.pathname + '?' + q + location.hash); }
@@ -114,8 +115,9 @@ function setPlaying(v) { playing = v; document.body.classList.toggle('playing', 
 const touch = matchMedia('(pointer: coarse)').matches || location.search.includes('touch'); // ?touch forces the controls on, for testing
 const PADS = { snake: 'dpad', sled: 'stick', kart: 'stick', pond: 'stick', galaga: 'fire' }; // piano: tap the lanes; cookies and chess: tap the board
 const pad = document.createElement('div'); pad.id = 'pad'; document.body.append(pad);
+const stick = { x: 0, y: 0 }; // analog joystick position, -1..1 (0 when not touched)
 function showPad(kind) {
-  pad.innerHTML = '';
+  pad.innerHTML = ''; pad.onpointerdown = pad.onpointermove = pad.onpointerup = pad.onpointercancel = null; stick.x = stick.y = 0;
   document.body.style.setProperty('--pad', touch && kind ? '150px' : '0px');
   if (!touch || !kind) return;
   const btn = (label, key, cls = '') => {
@@ -125,24 +127,37 @@ function showPad(kind) {
     return b;
   };
   const grp = (cls, ...bs) => { const g = document.createElement('div'); g.className = 'grp ' + cls; g.append(...bs); return g; };
-  if (kind.startsWith('stick')) {
-    // Joystick: drag the knob; past 15px in a direction it holds that arrow key (diagonals hold two)
+  if (kind == 'stick') {
+    // Floating analog joystick: put your thumb down anywhere in the control strip and the stick appears under it.
+    // How far you push sets how hard you steer (stick.x / stick.y, -1..1); past 30% it also holds the arrow key.
     const base = document.createElement('div'), knob = document.createElement('div');
-    base.className = 'stick'; knob.className = 'knob'; base.append(knob);
-    const st = {};
+    base.className = 'stick'; knob.className = 'knob'; base.append(knob); pad.append(base);
+    const R = 50, st = {};
     const set = (k, v) => { if (st[k] != v) { st[k] = v; keys[k] = v; if (v && onKey) onKey({ key: k, repeat: false }); } };
+    const home = () => { base.style.left = '95px'; base.style.top = '50%'; base.classList.remove('on'); };
+    let pid = null, ox = 0, oy = 0;
     const move = e => {
-      const b = base.getBoundingClientRect();
-      let dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
-      const d = Math.hypot(dx, dy); if (d > 45) { dx *= 45 / d; dy *= 45 / d; }
+      let dx = e.clientX - ox, dy = e.clientY - oy;
+      const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
       knob.style.transform = `translate(${dx}px,${dy}px)`;
-      set('ArrowLeft', dx < -15); set('ArrowRight', dx > 15); set('ArrowUp', dy < -15); set('ArrowDown', dy > 15);
+      const dz = v => Math.abs(v) < .12 ? 0 : v; // small dead zone so a resting thumb doesn't drift
+      stick.x = dz(dx / R); stick.y = dz(dy / R);
+      set('ArrowLeft', stick.x < -.3); set('ArrowRight', stick.x > .3); set('ArrowUp', stick.y < -.3); set('ArrowDown', stick.y > .3);
     };
-    let pid = null; // the finger steering the stick; capture keeps it tracked even if it slides off the base
-    base.onpointerdown = e => { e.preventDefault(); pid = e.pointerId; try { base.setPointerCapture(pid); } catch {} move(e); };
-    base.onpointermove = e => { if (e.pointerId === pid) move(e); };
-    base.onpointerup = base.onpointercancel = e => { if (e.pointerId !== pid) return; pid = null; knob.style.transform = ''; ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].forEach(k => set(k, false)); };
-    pad.append(base);
+    pad.onpointerdown = e => {
+      if (pid !== null) return;
+      e.preventDefault(); pid = e.pointerId; try { pad.setPointerCapture(pid); } catch {}
+      const r = pad.getBoundingClientRect(); ox = e.clientX; oy = e.clientY;
+      base.style.left = ox - r.left + 'px'; base.style.top = oy - r.top + 'px'; base.classList.add('on');
+      move(e);
+    };
+    pad.onpointermove = e => { if (e.pointerId === pid) move(e); };
+    pad.onpointerup = pad.onpointercancel = e => {
+      if (e.pointerId !== pid) return;
+      pid = null; knob.style.transform = ''; stick.x = stick.y = 0;
+      ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].forEach(k => set(k, false)); home();
+    };
+    home();
     return;
   }
   pad.append(grp('', btn('◀', 'ArrowLeft'), btn('▶', 'ArrowRight')));
@@ -650,7 +665,7 @@ sled: {
       me.draft = dg < Infinity ? 1 + 4 * (1 - (dg - 1.5) / 20.5) : 0;
       me.bump = (me.bump || 0) - dt;
       ease(me, (keys.ArrowDown ? 12 : keys.ArrowUp ? 26 : 22.5) + me.draft, 3 * dt, (keys.ArrowDown ? 10 : 2) * dt);
-      me.x = clamp(me.x + ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 7 * dt, -10, 10);
+      me.x = clamp(me.x + (stick.x || (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 7 * dt, -10, 10);
       if (Math.abs(me.x) > 9.5) me.v -= 6 * dt; // scraping the tree line
       me.z += me.v * dt;
       // Santa: races, but every few seconds hunts a rider who is ahead of you and rams them out of their sleigh
@@ -946,8 +961,8 @@ pond: {
       if (sink) {
         if ((sink += dt) > 1) return finish(false, 'Splash! You fell into the freezing pond.');
       } else {
-        const ax = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
-        const ay = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+        const ax = stick.x || (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
+        const ay = stick.y || (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
         const onBank = me.x < BANK || me.x > W - BANK;
         me.vx += ax * 420 * dt; me.vy += ay * 420 * dt;
         const keep = Math.pow(onBank ? .02 : .5, dt); // ice keeps half your speed per second: slippery
@@ -1030,7 +1045,7 @@ kart: {
         const max = 240 * grip;
         if (me.v > max) me.v = Math.max(max, me.v - 350 * dt);
         me.v = Math.max(0, me.v);
-        me.a += ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * (grass ? 3.4 : 2.6) * dt * Math.min(1, me.v / 80);
+        me.a += (stick.x || (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * (grass ? 3.4 : 2.6) * dt * Math.min(1, me.v / 80);
         // Drift: travel direction chases the nose quickly on asphalt, slowly on grass
         me.va += wrap(me.a - me.va) * Math.min(1, (grass ? 1.5 : 10) * dt);
         me.x = Math.max(10, Math.min(W - 10, me.x + Math.cos(me.va) * me.v * dt));

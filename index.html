@@ -825,7 +825,7 @@ pond: {
     const safe = (x, y) => x < BANK || x > W - BANK || ice.some(i => Math.hypot(i.x - x, i.y - y) < rad(i) - 4);
     const walk = dt => { // snowman walks his route, freezing water as he goes
       if (sm.i < pts.length) {
-        const p = pts[sm.i], dx = p.x - sm.x, dy = p.y - sm.y, d = Math.hypot(dx, dy), step = 120 * dt;
+        const p = pts[sm.i], dx = p.x - sm.x, dy = p.y - sm.y, d = Math.hypot(dx, dy), step = 90 * dt; // snowman speed
         if (d <= step) { sm.x = p.x; sm.y = p.y; sm.i++; } else { sm.x += dx / d * step; sm.y += dy / d * step; }
       }
       if (!last || Math.hypot(sm.x - last.x, sm.y - last.y) > 8) ice.push(last = { x: sm.x, y: sm.y, born: clock });

@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Santa Showdown</title>
+<style>
+body{margin:0;min-height:100vh;font-family:"Comic Sans MS","Comic Sans",cursive;color:#fff;text-align:center;overflow-x:hidden;
+  background:repeating-linear-gradient(45deg,#c00 0 40px,#080 40px 80px)}
+h1{font-size:3em;margin:.3em 0;color:gold;text-shadow:3px 3px 0 #c00,6px 6px 0 #080;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{color:#fff}}
+.lights{display:flex;justify-content:space-around;height:26px;border-bottom:3px solid #222}
+.lights i{width:14px;height:22px;border-radius:50%;margin-top:4px;animation:glow .7s infinite alternate}
+.lights i:nth-child(4n+1){background:red}.lights i:nth-child(4n+2){background:lime;animation-delay:.35s}
+.lights i:nth-child(4n+3){background:gold}.lights i:nth-child(4n){background:#0cf;animation-delay:.35s}
+@keyframes glow{to{opacity:.2}}
+.panel{position:relative;z-index:1;background:rgba(0,0,0,.8);border:6px dashed gold;border-radius:20px;max-width:840px;margin:1em auto;padding:1em}
+button{font:inherit;font-size:1.3em;padding:.4em 1em;margin:.4em;border:4px solid gold;border-radius:12px;background:#c00;color:#fff;cursor:pointer}
+button:hover{background:#080}
+input{font:inherit;font-size:1.5em;width:4em;text-align:center}
+canvas{display:block;margin:auto;box-sizing:border-box;border:4px solid gold;background:#113}
+body.playing h1,body.playing .lights{display:none}
+body.playing .panel{max-width:none;height:100vh;margin:0;padding:.3em;box-sizing:border-box;border-width:4px;border-radius:0;display:flex;flex-direction:column;justify-content:center;align-items:center}
+body.playing h3{margin:.2em}
+.snow{position:fixed;top:-2em;pointer-events:none;animation:fall linear infinite}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+.board{--sq:min(calc((100vh - 100px) / 8),11vw);display:grid;grid-template-columns:repeat(8,var(--sq));margin:auto;border:4px solid gold}
+.sq{width:var(--sq);height:var(--sq);font-size:calc(var(--sq) * .75);line-height:var(--sq);cursor:pointer;text-shadow:0 0 3px #000}
+.light{background:#f0d9b5}.dark{background:#b58863}.sel{background:#f66}.tgt{background:#7e7}
+</style>
+</head>
+<body>
+<div class="lights" id="lights"></div>
+<h1>🎅 SANTA SHOWDOWN 🎄</h1>
+<div class="panel" id="panel"></div>
+<button id="fs" title="Full screen" style="position:fixed;top:6px;right:6px;z-index:2;font-size:1em;padding:.2em .5em;margin:0">⛶</button>
+<script>
+const $ = s => document.querySelector(s);
+const panel = $('#panel');
+const keys = {};
+let chessPlayed = false, age = 0, wins = 0, runId = 0, deck = [], onKey = null, playing = false, audio;
+
+// Tacky decorations
+$('#lights').innerHTML = '<i></i>'.repeat(30);
+for (let i = 0; i < 40; i++) {
+  const s = document.createElement('div');
+  s.className = 'snow'; s.textContent = '❄';
+  s.style.cssText = `left:${Math.random()*100}vw;animation-duration:${5+Math.random()*10}s;animation-delay:${-Math.random()*15}s;font-size:${10+Math.random()*20}px`;
+  document.body.append(s);
+}
+
+function beep(f, d = .15, type = 'square') {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(.15, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + d);
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + d);
+}
+
+addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (playing && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  if (onKey) onKey(e);
+});
+addEventListener('keyup', e => keys[e.key] = false);
+
+function setPlaying(v) { playing = v; document.body.classList.toggle('playing', v); }
+$('#fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+const fullscreen = () => document.fullscreenElement || document.documentElement.requestFullscreen?.().catch(() => {});
+function show(html, on = {}) {
+  panel.innerHTML = html;
+  for (const id in on) $('#' + id).onclick = on[id];
+}
+function loop(id, fn) {
+  let last = performance.now();
+  requestAnimationFrame(function f(t) {
+    if (id !== runId) return;
+    const dt = Math.min(.05, (t - last) / 1000); last = t;
+    fn(dt);
+    requestAnimationFrame(f);
+  });
+}
+function makeCanvas(el, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h; el.append(c);
+  c.style.width = `min(100%, calc((100vh - 70px) * ${w / h}))`;
+  return c.getContext('2d');
+}
+
+// ---------- Meta game ----------
+const kidYears = () => Math.max(0, 18 - age);
+const untilAge = () => Math.max(age, 18) + wins;
+
+function startScreen() {
+  wins = 0; deck = []; chessPlayed = false;
+  show(`<h2>How old are you?</h2><input id="age" type="number" min="1" max="120" value="${localStorage.santaAge || 10}"><br>
+    <button id="go">Face Santa!</button><p id="msg"></p>
+    <p>Beat Santa to earn an extra year of presents. Cash out any time.<br>Lose once and your bonus years melt. ☃️</p>`, {
+    go() {
+      const a = parseInt($('#age').value, 10);
+      if (!(a >= 1 && a <= 120)) return $('#msg').textContent = 'Enter an age from 1 to 120.';
+      audio ||= new AudioContext(); fullscreen();
+      age = a; localStorage.santaAge = a; hub();
+    }
+  });
+}
+
+function hub() {
+  const gifts = '🎁'.repeat(kidYears() + wins);
+  show(`<h2>Santa visits until you turn <span style="color:gold">${untilAge()}</span></h2>
+    <p>${kidYears() ? `${kidYears()} kid years already guaranteed. ` : ''}${wins} bonus year${wins == 1 ? '' : 's'} won.</p>
+    <div style="font-size:1.6em;word-wrap:break-word">${gifts || 'No presents yet... 😢'}</div>
+    <button id="next">Challenge Santa 🎅</button>${wins ? '<button id="cash">Cash Out 💰</button>' : ''}`,
+    { next: nextGame, ...(wins && { cash: () => end(true) }) });
+}
+
+function nextGame() {
+  // Chess is rare (10% per round) and at most once per run; the rest rotate through a shuffled deck
+  let g;
+  // Piano is also rare: 6% per round
+  if (!chessPlayed && Math.random() < .1) { chessPlayed = true; g = GAMES.chess; }
+  else if (Math.random() < .06) g = GAMES.piano;
+  else {
+    if (!deck.length) deck = Object.keys(GAMES).filter(k => k != 'chess' && k != 'piano').sort(() => Math.random() - .5);
+    g = GAMES[deck.pop()];
+  }
+  show(`<h2>${g.name}</h2><p>${g.rules}</p><button id="ready">Ready!</button>`, {
+    ready() { fullscreen(); panel.innerHTML = ''; setPlaying(true); g.play(panel, ++runId); }
+  });
+}
+
+function finish(win, msg = '') {
+  runId++; setPlaying(false); onKey = null;
+  if (win) {
+    wins++;
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f), i * 120));
+    show(`<h2>🎉 You beat Santa! +1 year 🎉</h2><p>${msg}</p><p>You now have ${wins} bonus year${wins == 1 ? '' : 's'}. Risk them for one more?</p>
+      <button id="next">Keep Going 🎅</button><button id="cash">Cash Out 💰</button>`, { next: nextGame, cash: () => end(true) });
+  } else {
+    [400, 300, 200].forEach((f, i) => setTimeout(() => beep(f, .25, 'sawtooth'), i * 200));
+    show(`<h2>😈 Santa wins!</h2><p>${msg}</p>
+      <p>${wins ? `Your ${wins} bonus year${wins == 1 ? '' : 's'} melted like a snowman in July.` : ''}</p>
+      <button id="ok">Continue</button>`, { ok() { wins = 0; end(false); } });
+  }
+}
+
+function end(cashed) {
+  show(`<h2>${cashed ? '💰 Cashed out!' : 'Game over'}</h2>
+    <h2>You get presents for <span style="color:gold;font-size:1.5em">${wins}</span> more year${wins == 1 ? '' : 's'}!</h2>
+    <p>${kidYears() ? `Plus your ${kidYears()} kid years. ` : ''}Santa visits until you turn ${untilAge()}.</p>
+    ${wins ? '' : '<p>Coal for you. 🪨</p>'}
+    <button id="again">Play again</button>`, { again: startScreen });
+}
+
+// ---------- Mini-games: each calls finish(win, msg) ----------
+const GAMES = {
+
+cookies: {
+  name: '🍪 Cookie Panic',
+  rules: 'It is dark. Click 5 cookies as they pop out of the holes. Santa is watching your mouse and pops up where he thinks you are about to click. If a cookie twitches and glows red, pull back. Click Santa and he gets you.',
+  play(el, id) {
+    const W = 720, H = 540;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');
+    c.canvas.style.cursor = 'crosshair';
+    const holes = [];
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) holes.push({ x: 150 + q * 210, y: 140 + r * 160, kind: null, up: 0, life: 0, tell: 0 });
+    const top = h => h.y + 30 - h.up * 70; // sprite center: rises out of the hole
+    const m = { x: W / 2, y: H / 2, vx: 0, vy: 0, t: performance.now() };
+    let score = 0, spawnIn = .8, santaIn = 2, beat = 0, scare = 0;
+    const crumbs = [];
+    const toCanvas = e => { const b = c.canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; };
+    c.canvas.onmousemove = e => {
+      const p = toCanvas(e), now = performance.now(), dt = Math.max(.008, (now - m.t) / 1000);
+      m.vx = m.vx * .7 + (p.x - m.x) / dt * .3; m.vy = m.vy * .7 + (p.y - m.y) / dt * .3;
+      Object.assign(m, p, { t: now });
+    };
+    const scream = () => {
+      if (!audio) return;
+      const b = audio.createBuffer(1, audio.sampleRate, audio.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      const s = audio.createBufferSource(), g = audio.createGain();
+      s.buffer = b; g.gain.value = .3; s.connect(g).connect(audio.destination); s.start();
+      beep(90, .8, 'sawtooth');
+    };
+    c.canvas.onmousedown = e => {
+      if (scare) return;
+      const p = toCanvas(e);
+      const h = holes.find(h => h.kind && h.up > .5 && Math.hypot(h.x - p.x, top(h) - p.y) < 55);
+      if (!h) return;
+      if (h.kind == 'santa') { scare = .001; scream(); return; }
+      score++; beep(300, .08, 'square'); beep(180, .1, 'triangle');
+      for (let i = 0; i < 14; i++) { const k = Math.random() * 7, sp = 60 + Math.random() * 160; crumbs.push({ x: h.x, y: top(h), vx: Math.cos(k) * sp, vy: Math.sin(k) * sp - 80, life: .7 }); }
+      h.kind = null; h.up = 0; h.tell = 0;
+      if (score == 5) finish(true, '5 cookies and all your fingers.');
+    };
+    loop(id, dt => {
+      const fade = Math.pow(.05, dt); m.vx *= fade; m.vy *= fade; // cursor stops = velocity dies out
+      if (scare) {
+        scare += dt;
+        const k = Math.min(1, scare / .35);
+        c.fillStyle = scare % .1 < .05 ? '#600' : '#000'; c.fillRect(0, 0, W, H);
+        c.save(); c.translate(W / 2 + (Math.random() - .5) * 30, H / 2 + (Math.random() - .5) * 30); c.scale(.3 + k * 4, .3 + k * 4);
+        c.shadowColor = 'red'; c.shadowBlur = 40; c.font = '120px serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('🎅', 0, 0); c.restore();
+        if (scare > 1.1) finish(false, 'Santa got you. 🩸');
+        return;
+      }
+      spawnIn -= dt;
+      const empty = holes.filter(h => !h.kind);
+      if (spawnIn <= 0 && empty.length) {
+        Object.assign(empty[Math.random() * empty.length | 0], { kind: 'cookie', life: 1.5 - score * .12, up: 0, tell: 0, rolled: false });
+        spawnIn = .5 + Math.random() * .7;
+      }
+      // Santa premoves: guesses where the cursor will be after a random lead time and ambushes the hole there.
+      // Random lead, cooldown and a 25% "second closest" pick keep him from being predictable.
+      santaIn -= dt;
+      if (santaIn <= 0 && (Math.hypot(m.vx, m.vy) > 120 || Math.random() < dt * .4)) {
+        const lead = .12 + Math.random() * .35, px = m.x + m.vx * lead, py = m.y + m.vy * lead;
+        const near = holes.filter(h => h.kind != 'santa').sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py));
+        const h = near[Math.random() < .75 ? 0 : 1];
+        if (h.kind == 'cookie') h.tell = .2 + Math.random() * .15; // twitches, then turns
+        else Object.assign(h, { kind: 'santa', up: 0, life: .7 + Math.random() * .5, tell: 0 });
+        santaIn = 1 + Math.random() * 2;
+      }
+      for (const h of holes) {
+        if (!h.kind) continue;
+        // Your cursor closing in on a cookie: 30% of the time it snaps into Santa with only a split-second twitch
+        if (h.kind == 'cookie' && !h.rolled && !h.tell && h.up > .5 && Math.hypot(m.x - h.x, m.y - top(h)) < 70) {
+          h.rolled = true;
+          if (Math.random() < .3) h.tell = .1 + Math.random() * .05;
+        }
+        if (h.tell > 0 && (h.tell -= dt) <= 0) { Object.assign(h, { kind: 'santa', life: .7 + Math.random() * .5, tell: 0 }); beep(70, .4, 'sawtooth'); }
+        h.life -= dt;
+        h.up = h.life > 0 ? Math.min(1, h.up + dt * (h.kind == 'santa' ? 9 : 6)) : h.up - dt * 6;
+        if (h.life <= 0 && h.up <= 0) Object.assign(h, { kind: null, up: 0, tell: 0 });
+      }
+      if ((beat -= dt) <= 0) { beep(55, .12, 'sine'); setTimeout(() => beep(50, .1, 'sine'), 150); beat = 1.1 - score * .15; }
+
+      c.fillStyle = '#1a0d08'; c.fillRect(0, 0, W, H);
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '80px serif';
+      for (const h of holes) {
+        c.fillStyle = '#000'; c.beginPath(); c.ellipse(h.x, h.y, 72, 24, 0, 0, 7); c.fill();
+        if (!h.kind) continue;
+        c.save(); c.beginPath(); c.rect(h.x - 90, h.y - 170, 180, 170); c.clip();
+        const shake = h.tell > 0 ? (Math.random() - .5) * 10 : 0;
+        if (h.kind == 'santa' || h.tell > 0) { c.shadowColor = 'red'; c.shadowBlur = h.kind == 'santa' ? 35 : 25 * Math.random(); }
+        c.fillText(h.kind == 'santa' ? '🎅' : '🍪', h.x + shake, top(h));
+        c.restore();
+      }
+      c.fillStyle = '#8b5a2b';
+      for (let i = crumbs.length - 1; i >= 0; i--) {
+        const p = crumbs[i];
+        if ((p.life -= dt) <= 0) { crumbs.splice(i, 1); continue; }
+        p.vy += 400 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        c.fillRect(p.x, p.y, 4, 4);
+      }
+      // Flashlight around the cursor, with the odd flicker
+      const flick = Math.random() < .03 ? .3 : 0;
+      const g = c.createRadialGradient(m.x, m.y, 40, m.x, m.y, 330);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${.88 + flick * .4})`);
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      hud.textContent = `🍪 ${score}/5 | Santa is watching...`;
+    });
+  }
+},
+
+snake: {
+  name: '🐍 Snake Duel',
+  rules: 'Arrows or WASD. You (green) and Santa (red) chase the same apples. Hitting a wall or any snake kills you. When one snake crashes, the other plays on until it passes the crashed score (win) or crashes too (lose). Eaten apples turn into 💣 once the snake has fully passed; touching one blows up every head in the 4x4 square around it (ahead? take Santa down with you!). Santa makes the odd mistake, but he hunts you hard. 2 minute limit while both are alive.',
+  play(el, id) {
+    const N = 30, M = 24, C = 20;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, N * C, M * C), hud = el.querySelector('#hud');
+    const mk = (x, y, dx) => ({ body: [0, 1, 2, 3].map(i => ({ x: x - i * dx, y })), d: { x: dx, y: 0 }, next: { x: dx, y: 0 }, score: 0, dead: false });
+    const me = mk(5, M - 4, 1), sa = mk(N - 6, 3, -1), apples = [];
+    // Bombs: an eaten apple's cell becomes a bomb once the eater's tail has fully passed it.
+    // Any head that enters a bomb sets it off, killing every head in the 4x4 square around it (2 cells up/left, 1 down/right: a 4x4 can't be centred).
+    const bombs = [], pending = [], blasts = [];
+    const bombAt = (x, y) => bombs.some(b => b.x == x && b.y == y);
+    const occ = (x, y) => me.body.some(p => p.x == x && p.y == y) || sa.body.some(p => p.x == x && p.y == y);
+    const bad = (x, y) => x < 0 || y < 0 || x >= N || y >= M || occ(x, y);
+    const addApple = () => {
+      let x, y;
+      do { x = Math.random() * N | 0; y = Math.random() * M | 0; } while (occ(x, y) || bombAt(x, y) || apples.some(a => a.x == x && a.y == y));
+      apples.push({ x, y });
+    };
+    for (let i = 0; i < 3; i++) addApple();
+    const dirs = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
+    onKey = e => {
+      const v = dirs[e.key.toLowerCase()];
+      if (v && (v[0] != -me.d.x || v[1] != -me.d.y)) me.next = { x: v[0], y: v[1] };
+    };
+    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    let hunt = 0; // steps left in hunt mode, where Santa goes for the cells just ahead of your head to cut you off
+    const santaAI = () => {
+      const h = sa.body[0], ph = me.body[0];
+      const near = !me.dead && Math.abs(ph.x - h.x) + Math.abs(ph.y - h.y) < 8;
+      // Hunts every few seconds, and very often when he is close to you (short, sharp lunges)
+      if (me.dead) hunt = 0;
+      if (hunt > 0) hunt--; else if (!me.dead && Math.random() < (near ? .25 : .035)) hunt = near ? 12 : 45;
+      const lead = near ? 2 : 3;
+      const cut = { x: clamp(ph.x + me.d.x * lead, 0, N - 1), y: clamp(ph.y + me.d.y * lead, 0, M - 1) };
+      const fwd = DIRS.filter(([dx, dy]) => !(dx == -sa.d.x && dy == -sa.d.y));
+      // Human slip: roughly once every 25 seconds he makes a careless move, which can kill him
+      if (Math.random() < .004) { const p = fwd[Math.random() * fwd.length | 0]; sa.next = { x: p[0], y: p[1] }; return; }
+      const opts = fwd.filter(([dx, dy]) => !bad(h.x + dx, h.y + dy) && !bombAt(h.x + dx, h.y + dy));
+      if (!opts.length) return;
+      // Slow reaction: 10% of the time he just keeps going straight
+      if (Math.random() < .1 && opts.some(([dx, dy]) => dx == sa.d.x && dy == sa.d.y)) return;
+      const free = (x, y) => DIRS.filter(([dx, dy]) => !bad(x + dx, y + dy) && !bombAt(x + dx, y + dy)).length;
+      // Apples you are close to look 4 cells nearer to him: he likes stealing them
+      const appleCost = (x, y) => Math.min(...apples.map(a => Math.abs(a.x - x) + Math.abs(a.y - y) - (!me.dead && Math.abs(a.x - ph.x) + Math.abs(a.y - ph.y) < 6 ? 4 : 0)));
+      const cost = ([dx, dy]) => {
+        const x = h.x + dx, y = h.y + dy, f = free(x, y);
+        return (hunt ? Math.abs(cut.x - x) + Math.abs(cut.y - y) : appleCost(x, y)) - f * 2 + (f ? 0 : 100) + Math.random() * 1.5;
+      };
+      const pick = !hunt && Math.random() < .08 ? opts[Math.random() * opts.length | 0] : opts.sort((a, b) => cost(a) - cost(b))[0];
+      sa.next = { x: pick[0], y: pick[1] };
+    };
+    const step = () => {
+      const live = [me, sa].filter(s => !s.dead);
+      if (!sa.dead) santaAI();
+      for (const s of live) { s.d = s.next; s.head = { x: s.body[0].x + s.d.x, y: s.body[0].y + s.d.y }; }
+      for (const s of live) s.dead = bad(s.head.x, s.head.y);
+      if (live.length == 2 && me.head.x == sa.head.x && me.head.y == sa.head.y) me.dead = sa.dead = true;
+      for (const s of live) {
+        const k = bombs.findIndex(b => b.x == s.head.x && b.y == s.head.y);
+        if (s.dead || k < 0) continue;
+        const b = bombs.splice(k, 1)[0];
+        blasts.push({ x: b.x, y: b.y, t: .5 }); beep(60, .6, 'sawtooth'); beep(40, .8, 'square');
+        for (const o of live) if (o.head.x - b.x >= -2 && o.head.x - b.x <= 1 && o.head.y - b.y >= -2 && o.head.y - b.y <= 1) { o.dead = true; boomed = true; }
+      }
+      if (!firstDead && (me.dead || sa.dead)) firstDead = me.dead && sa.dead ? 'both' : me.dead ? 'me' : 'sa';
+      for (const s of live) {
+        if (s.dead) continue; // a crashed Santa stays on the board as an obstacle
+        s.body.unshift(s.head);
+        const i = apples.findIndex(a => a.x == s.head.x && a.y == s.head.y);
+        if (i >= 0) { apples.splice(i, 1); s.score++; addApple(); pending.push({ x: s.head.x, y: s.head.y, owner: s }); if (s == me) beep(880, .05); }
+        else s.body.pop();
+      }
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const q = pending[i];
+        if (!q.owner.body.some(p => p.x == q.x && p.y == q.y)) { bombs.push({ x: q.x, y: q.y }); pending.splice(i, 1); }
+      }
+    };
+    let acc = 0, time = 120, firstDead = null, boomed = false;
+    // Whoever crashes first, the survivor plays on until they pass the crashed score (they win) or crash too (they lose).
+    // Returns true/false once decided, null while the game goes on.
+    const result = () => {
+      if (me.dead && sa.dead) return firstDead == 'me' ? sa.score <= me.score : me.score > sa.score;
+      if (sa.dead) return me.score > sa.score ? true : null;
+      if (me.dead) return sa.score > me.score ? false : null;
+      return time <= 0 ? me.score > sa.score : null;
+    };
+    loop(id, dt => {
+      if (!sa.dead && !me.dead) time -= dt; // clock only runs while both snakes are alive
+      acc += dt;
+      while (acc > .11 && result() === null) { acc -= .11; step(); }
+      c.fillStyle = '#113'; c.fillRect(0, 0, N * C, M * C);
+      c.fillStyle = 'red'; for (const a of apples) { c.beginPath(); c.arc(a.x * C + C / 2, a.y * C + C / 2, C / 2 - 2, 0, 7); c.fill(); }
+      c.font = '16px serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      for (const b of bombs) c.fillText('💣', b.x * C + C / 2, b.y * C + C / 2);
+      c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+      for (let i = blasts.length - 1; i >= 0; i--) {
+        const b = blasts[i];
+        if ((b.t -= dt) <= 0) { blasts.splice(i, 1); continue; }
+        c.fillStyle = `rgba(255,${120 + Math.random() * 100 | 0},0,${b.t * 1.4})`; c.fillRect((b.x - 2) * C, (b.y - 2) * C, 4 * C, 4 * C);
+      }
+      c.fillStyle = me.dead ? '#363' : 'lime'; for (const p of me.body) c.fillRect(p.x * C + 1, p.y * C + 1, C - 2, C - 2);
+      c.fillStyle = '#f33'; for (const p of sa.body) c.fillRect(p.x * C + 1, p.y * C + 1, C - 2, C - 2);
+      c.font = '18px serif'; c.fillText('🎅', sa.body[0].x * C, sa.body[0].y * C + 17);
+      hud.textContent = `You ${me.score} 🍎 | Santa ${sa.score} 🍎 | ` + (sa.dead ? `Santa crashed! Get ${sa.score + 1} to win` : me.dead ? `You crashed! Santa needs ${me.score + 1} to win...` : `⏱ ${Math.max(0, Math.ceil(time))}` + (hunt ? ' | 😈 SANTA IS HUNTING YOU!' : ''));
+      const r = result();
+      if (r !== null) finish(r, `${{ me: 'You crashed first. ', sa: 'Santa crashed first. ', both: 'Head-on crash! ' }[firstDead] || 'Time up. '}${boomed ? '💥 BOOM! ' : ''}Score ${me.score}-${sa.score}`);
+    });
+  }
+},
+
+piano: {
+  name: '🎹 Christmas Piano',
+  rules: 'A random Christmas song! Notes fall down 7 lanes. Press 3 4 5 6 7 8 9 (C D E F G A B) as each note crosses the line. Wrong keys cost you. Beat Santa\'s score!',
+  play(el, id) {
+    const W = 560, H = 600, LINE = 520, SPD = 300;
+    const names = 'CDEFGAB', freq = { C: 262, D: 294, E: 330, F: 349, G: 392, A: 440, B: 494 };
+    // Note = letter, optional ' (octave up) or , (octave down), then length in beats. Each song is under 20 seconds.
+    const SONGS = [
+      { name: 'Jingle Bells', beat: .45, notes: "E1 E1 E2 E1 E1 E2 E1 G1 C1.5 D.5 E4 F1 F1 F1 F1 F1 E1 E1 E.5 E.5 G1 G1 F1 D1 C4" },
+      { name: 'Silent Night', beat: .35, notes: "G1.5 A.5 G1 E3 G1.5 A.5 G1 E3 D'2 D'1 B3 C'2 C'1 G3 A2 A1 C'1.5 B.5 A1 G1.5 A.5 G1 E3 A2 A1 C'1.5 B.5 A1 G1.5 A.5 G1 E3" },
+      { name: 'Rudolph the Red-Nosed Reindeer', beat: .4, notes: "G.5 A1 G.5 E1 C'1 A1 G3 G.5 A.5 G.5 A.5 G1 C'1 B4 F.5 G1 F.5 D1 B1 A1 G3 G.5 A.5 G.5 A.5 G1 A1 E4" },
+      { name: 'Deck the Halls', beat: .38, notes: "G1.5 F.5 E1 D1 C1 D1 E1 C1 D.5 E.5 F.5 D.5 E1.5 D.5 C1 B,1 C2 G1.5 F.5 E1 D1 C1 D1 E1 C1 D.5 E.5 F.5 D.5 E1.5 D.5 C1 B,1 C2" },
+      { name: 'We Wish You a Merry Christmas', beat: .42, notes: "G1 C'1 C'.5 D'.5 C'.5 B.5 A1 A1 A1 D'1 D'.5 E'.5 D'.5 C'.5 B1 G1 G1 E'1 E'.5 F'.5 E'.5 D'.5 C'1 A1 G.5 G.5 A1 D'1 B1 C'2" },
+    ];
+    const song = SONGS[Math.random() * SONGS.length | 0];
+    let t0 = 2;
+    const notes = song.notes.split(' ').map(s => {
+      const [, L, oct, len] = s.match(/^([A-G])([',]?)([\d.]+)$/);
+      const n = { lane: names.indexOf(L), f: freq[L] * (oct == "'" ? 2 : oct ? .5 : 1), t: t0 };
+      t0 += parseFloat(len) * song.beat;
+      return n;
+    });
+    const santa = 60 + Math.random() * 21 | 0, flash = Array(7).fill(0), LW = W / 7;
+    let time = 0, hits = 0, wrong = 0;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');
+    onKey = e => {
+      if (e.repeat) return;
+      const lane = '3456789'.indexOf(e.key);
+      if (e.key.length != 1 || lane < 0) return;
+      flash[lane] = .15;
+      const n = notes.find(n => !n.hit && n.lane == lane && Math.abs(n.t - time) < .18);
+      if (n) { n.hit = true; hits++; beep(n.f, .3, 'triangle'); }
+      else { wrong++; beep(110, .08, 'sawtooth'); }
+    };
+    loop(id, dt => {
+      time += dt;
+      c.fillStyle = '#113'; c.fillRect(0, 0, W, H);
+      for (let i = 0; i < 7; i++) {
+        flash[i] = Math.max(0, flash[i] - dt);
+        c.fillStyle = flash[i] ? '#fff4' : i % 2 ? '#1a1a4a' : '#22225a'; c.fillRect(i * LW, 0, LW, H);
+        c.fillStyle = '#fff'; c.font = '20px sans-serif';
+        c.fillText(`${i + 3}  ${names[i]}`, i * LW + 20, H - 30);
+      }
+      c.fillStyle = 'gold'; c.fillRect(0, LINE - 2, W, 4);
+      for (const n of notes) {
+        const y = LINE - (n.t - time) * SPD;
+        if (n.hit || y < -20 || y > H) continue;
+        c.fillStyle = time - n.t > .18 ? '#555' : ['red', 'lime'][n.lane % 2];
+        c.fillRect(n.lane * LW + 8, y - 10, LW - 16, 20);
+      }
+      const pct = Math.round(100 * hits / (notes.length + wrong));
+      hud.textContent = `🎵 ${song.name} | Hits ${hits}/${notes.length} | Santa scored ${santa}%`;
+      if (time > notes.at(-1).t + 1) finish(pct > santa, `You ${pct}% vs Santa ${santa}%`);
+    });
+  }
+},
+
+chess: {
+  name: '♟️ Chess vs Santa',
+  rules: 'You are white. Click a piece, then click its destination. Santa plays at roughly 750 Elo. Checkmate him to win. Draws go to Santa.',
+  async play(el, id) {
+    el.innerHTML = '<h3><span id="hud">Loading chess...</span><button id="resign" style="font-size:.8em;padding:.1em .6em;margin:0 0 0 1em">Resign 🏳️</button></h3><div class="board" id="board"></div>';
+    let Chess;
+    try { ({ Chess } = await import('https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm')); }
+    catch { runId++; setPlaying(false); return show('<h2>Chess failed to load. Santa picks another game.</h2><button id="ok">OK</button>', { ok: nextGame }); }
+    if (id !== runId) return;
+    const g = new Chess(), board = el.querySelector('#board'), hud = el.querySelector('#hud');
+    el.querySelector('#resign').onclick = () => finish(false, 'You resigned.');
+    const glyph = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }, val = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    let sel = null, targets = [];
+    const mat = () => g.board().flat().reduce((s, p) => s + (p ? (p.color == 'b' ? 1 : -1) * val[p.type] : 0), 0);
+    // ponytail: ~750 Elo = 30% random move, else 2-ply material search; tweak the .3 to change strength
+    const botMove = () => {
+      const ms = g.moves({ verbose: true });
+      let best = ms[Math.random() * ms.length | 0];
+      if (Math.random() > .3) {
+        let bs = -Infinity;
+        for (const m of ms) {
+          g.move(m.san);
+          let s;
+          if (g.isCheckmate()) s = 1e6;
+          else {
+            const rs = g.moves({ verbose: true });
+            s = rs.length ? Infinity : 0;
+            for (const r of rs) { g.move(r.san); s = Math.min(s, mat()); g.undo(); }
+          }
+          g.undo();
+          s += Math.random() * .5;
+          if (s > bs) { bs = s; best = m; }
+        }
+      }
+      g.move(best.san);
+    };
+    const over = () => {
+      if (!g.isGameOver()) return false;
+      finish(g.isCheckmate() && g.turn() == 'b', g.isCheckmate() ? 'Checkmate!' : 'Draw. Ties go to Santa.');
+      return true;
+    };
+    const render = () => {
+      board.innerHTML = '';
+      g.board().forEach((row, r) => row.forEach((p, f) => {
+        const sq = 'abcdefgh'[f] + (8 - r), d = document.createElement('div');
+        d.className = `sq ${(r + f) % 2 ? 'dark' : 'light'}${sq == sel ? ' sel' : ''}${targets.includes(sq) ? ' tgt' : ''}`;
+        if (p) { d.textContent = glyph[p.type] + '︎'; d.style.color = p.color == 'w' ? '#fff' : '#000'; }
+        d.onclick = () => click(sq);
+        // Drag and drop: picking up a piece selects it, dropping on a square tries the move
+        if (p && p.color == 'w') d.draggable = true;
+        d.ondragstart = () => {
+          if (g.turn() != 'w') return false;
+          sel = sq; targets = g.moves({ square: sq, verbose: true }).map(m => m.to);
+          for (const t of targets) board.children[(8 - t[1]) * 8 + 'abcdefgh'.indexOf(t[0])].classList.add('tgt'); // no re-render mid-drag
+        };
+        d.ondragover = e => e.preventDefault();
+        d.ondrop = e => { e.preventDefault(); click(sq); };
+        board.append(d);
+      }));
+      hud.textContent = g.turn() == 'w' ? (g.isCheck() ? 'Check! Your move' : 'Your move') : 'Santa is thinking... 🎅';
+    };
+    const click = sq => {
+      if (g.turn() != 'w' || id !== runId) return;
+      if (targets.includes(sq)) {
+        g.move({ from: sel, to: sq, promotion: 'q' });
+        sel = null; targets = []; render();
+        if (!over()) setTimeout(() => { if (id !== runId) return; botMove(); render(); over(); }, 400);
+        return;
+      }
+      const p = g.get(sq);
+      sel = p && p.color == 'w' ? sq : null;
+      targets = sel ? g.moves({ square: sq, verbose: true }).map(m => m.to) : [];
+      render();
+    };
+    render();
+  }
+},
+
+sled: {
+  name: '🛷 Sled Showdown',
+  rules: 'First person! ←/→ steer, ↑ tuck for speed, ↓ brake. Race Santa to the bottom of the hill. Draft behind sleds for speed, and hit them square from behind to bump draft (you both speed up). Clip a sleigh from the side and it launches forward with a 50% chance to throw the rider out. Run over a fallen rider and you flip: Santa wins. Santa gets a 20m head start and loves knocking riders out in front of you.',
+  play(el, id) {
+    const W = 800, H = 500, HOR = 170, F = 320, CAM = 1.3, FINISH = 900;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const clamp = (v, a, z) => Math.max(a, Math.min(z, v));
+    // World: x = left/right (-10..10), z = metres down the hill
+    const me = { x: 0, z: 0, v: 0, rider: true, cd: 0 };
+    const santa = { x: 1.6, z: 20, v: 0, rider: true, cd: 0, down: 0, plan: 3, target: null, hunt: 0 };
+    const faces = ['🧑', '🧒', '👧', '👴', '👵', '🧔'];
+    // A crowded pack: 6 fast ones start behind you and come past, the rest are spread just ahead at mixed speeds
+    const npcs = Array.from({ length: 32 }, (_, i) => {
+      const v = i < 6 ? rnd(23, 25) : rnd(16, 22);
+      return { x: rnd(-8, 8), z: i < 6 ? -5 - i * 5 : 8 + (i - 6) * 10 + rnd(0, 6), v, base: v, rider: true, cd: 0, phase: rnd(0, 7), face: faces[i % 6] };
+    });
+    const sleds = [me, santa, ...npcs], bodies = [], flakes = [];
+    const marks = Array.from({ length: 500 }, () => ({ x: rnd(-10, 10), z: rnd(0, FINISH + 60) }));
+    let clock = -3, flip = 0, shake = 0;
+    // Emoji drawn once into small canvases, then scaled: drawing huge emoji text every frame ran at 3 fps
+    const icons = {};
+    const icon = e => icons[e] ||= (() => {
+      const o = document.createElement('canvas'); o.width = o.height = 128;
+      const x = o.getContext('2d'); x.font = '110px serif'; x.textAlign = 'center'; x.textBaseline = 'bottom'; x.fillText(e, 64, 124);
+      return o;
+    })();
+    // Draft: tucked in 1.5-10m behind a riding sled, in its lane, cuts wind for +4 top speed
+    const drafting = s => sleds.some(o => o != s && o.rider && Math.abs(o.x - s.x) < 1 && o.z - s.z > 1.5 && o.z - s.z < 10);
+    const ease = (s, goal, up, down) => s.v += s.v < goal ? Math.min(up, goal - s.v) : Math.max(-down, goal - s.v);
+
+    const update = dt => {
+      // You
+      me.draft = !keys.ArrowDown && drafting(me); me.bump = (me.bump || 0) - dt;
+      ease(me, (keys.ArrowDown ? 12 : keys.ArrowUp ? 26 : 22.5) + (me.draft ? 4 : 0), 3 * dt, (keys.ArrowDown ? 10 : 2) * dt);
+      me.x = clamp(me.x + ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 7 * dt, -10, 10);
+      if (Math.abs(me.x) > 9.5) me.v -= 6 * dt; // scraping the tree line
+      me.z += me.v * dt;
+      // Santa: races, but every few seconds hunts a rider who is ahead of you and rams them out of their sleigh
+      if (santa.down > 0) {
+        if ((santa.down -= dt) <= 0) { santa.rider = true; santa.v = 10; bodies.splice(bodies.findIndex(b => b.santa), 1); }
+      } else {
+        if (!santa.target && santa.z > me.z && (santa.plan -= dt) <= 0) { // only hunts riders while he leads
+          const prey = npcs.filter(n => n.rider && n.z > santa.z + 3 && n.z < santa.z + 40 && n.z > me.z + 8);
+          if (prey.length) { santa.target = prey[Math.random() * prey.length | 0]; santa.hunt = 6; }
+          santa.plan = rnd(3, 7);
+        }
+        const t = santa.target;
+        if (t && (!t.rider || t.z < santa.z - 1 || (santa.hunt -= dt) <= 0)) santa.target = null;
+        // Once you pass him: tuck into your draft, then swing out beside you for the slingshot
+        const behind = me.z - santa.z;
+        let goal = santa.target ? santa.target.x : behind > 0 ? (behind < 3 ? me.x + (santa.x < me.x ? -2 : 2) : me.x) : Math.sin(clock * .4) * 4;
+        for (const b of bodies) if (b.z > santa.z && b.z < santa.z + 20 && Math.abs(b.x - santa.x) < 1.5) goal = santa.x + (b.x < santa.x ? 3 : -3);
+        santa.x = clamp(santa.x + clamp(goal - santa.x, -4 * dt, 4 * dt), -9.5, 9.5);
+        ease(santa, (santa.target ? santa.target.v + 7 : behind > 8 ? 27.5 : behind > 0 ? 25 : 23) /* behind: chase until he reaches your draft */ + (drafting(santa) ? 4 : 0), 3 * dt, 2 * dt);
+        santa.z += santa.v * dt;
+      }
+      for (const n of npcs) {
+        if (n.rider) n.x = clamp(n.x + Math.sin(clock * .7 + n.phase) * 1.2 * dt, -9.5, 9.5);
+        ease(n, n.base, .8 * dt, .8 * dt);
+        n.z += n.v * dt;
+      }
+      // Bumps: the sleigh in front gets launched; its rider has a 50% chance to be thrown out
+      for (const s of sleds) s.cd = Math.max(0, s.cd - dt);
+      for (const a of [me, santa]) for (const b of sleds) {
+        if (a == b || a.cd || b.cd || !a.rider || !b.rider) continue; // wrecks are handled as crash hazards below
+        if (Math.abs(a.x - b.x) < .9 && Math.abs(a.z - b.z) < 1.4) {
+          const [back, front] = a.z < b.z ? [a, b] : [b, a];
+          // Square-on hit = bump draft: both sleds gain speed and nobody falls. Clipping from the side = knock: front launched, rider may fall.
+          const push = Math.abs(a.x - b.x) < .5;
+          if (push) { front.v += 4; back.v += 3; if (a == me || b == me) me.bump = 1; } else { front.v += 6; back.v *= .85; }
+          a.cd = b.cd = 1;
+          if (a == me || b == me) shake = .3;
+          beep(140, .15, 'square');
+          if (!push && front != me && front.rider && !(front == santa && clock < 15) && Math.random() < .5) { // Santa can't fall in the opening 15s
+            // Wipeout: sleigh spins sideways and stops dead, rider tumbles right beside it. No knockback, so it is hard to dodge.
+            front.rider = false; front.v = front.base = 0;
+            bodies.push({ x: front.x, z: front.z + .3, side: Math.random() < .5 ? -1 : 1, santa: front == santa });
+            if (front == santa) { santa.down = 2; santa.target = null; }
+            beep(500, .2, 'triangle');
+          }
+        }
+      }
+      for (const b of bodies) if (Math.abs(b.x + b.side * .3 - me.x) < 1 && Math.abs(b.z - me.z) < .9) { flip = .001; beep(80, .6, 'sawtooth'); }
+      shake = Math.max(0, shake - dt);
+    };
+
+    const draw = rot => {
+      const camX = me.x, camZ = me.z - 1;
+      const proj = (x, z) => { const dz = z - camZ; if (dz < .6 || dz > 140) return null; const s = F / dz; return { x: W / 2 + (x - camX) * s, y: HOR + CAM * s, s }; };
+      c.save();
+      if (rot) { c.translate(W / 2, H / 2); c.rotate(rot); c.translate(-W / 2, -H / 2); }
+      if (shake) c.translate(rnd(-12, 12) * shake, rnd(-12, 12) * shake);
+      let g = c.createLinearGradient(0, 0, 0, HOR);
+      g.addColorStop(0, '#0b1030'); g.addColorStop(1, '#2a3a70');
+      c.fillStyle = g; c.fillRect(-300, -300, W + 600, HOR + 300);
+      c.fillStyle = '#ffd'; c.beginPath(); c.arc(650, 60, 25, 0, 7); c.fill();
+      g = c.createLinearGradient(0, HOR, 0, H);
+      g.addColorStop(0, '#c4cfe4'); g.addColorStop(1, '#fff');
+      c.fillStyle = g; c.fillRect(-300, HOR, W + 600, H + 300);
+      c.fillStyle = '#9aa8c0';
+      for (const m of marks) { const p = proj(m.x, m.z); if (p) c.fillRect(p.x - p.s * .15, p.y, p.s * .3, Math.max(1, p.s * .03)); }
+      const sprites = [{ z: FINISH, finish: true }];
+      for (let z = Math.floor(camZ / 8) * 8; z < camZ + 140; z += 8) for (const x of [-11.5, 11.5]) sprites.push({ x: x + Math.sin(z) * .8, z, e: '🌲', size: 3 });
+      for (const s of sleds) if (s != me && s.rider) sprites.push({ x: s.x, z: s.z, e: '🛷', size: 1.1, rider: s.rider ? (s == santa ? '🎅' : s.face) : null });
+      for (const b of bodies) { sprites.push({ x: b.x, z: b.z, e: '🛷', size: 1.1, lying: true }); sprites.push({ x: b.x + b.side * .7, z: b.z - .01, e: b.santa ? '🎅' : '🤕', size: .9, lying: true }); }
+      sprites.sort((a, b) => b.z - a.z);
+      c.textAlign = 'center'; c.textBaseline = 'bottom';
+      for (const sp of sprites) {
+        if (sp.finish) {
+          const l = proj(-10, FINISH), r = proj(10, FINISH);
+          if (!l) continue;
+          c.fillStyle = '#c00'; c.fillRect(l.x, l.y - 3 * l.s, r.x - l.x, .8 * l.s);
+          c.fillRect(l.x, l.y - 3 * l.s, .15 * l.s, 3 * l.s); c.fillRect(r.x - .15 * l.s, r.y - 3 * l.s, .15 * l.s, 3 * l.s);
+          c.fillStyle = '#fff'; c.font = `${.6 * l.s}px sans-serif`; c.fillText('FINISH', W / 2 + (0 - camX) * l.s, l.y - 2.25 * l.s);
+          continue;
+        }
+        const p = proj(sp.x, sp.z);
+        if (!p) continue;
+        const px = sp.size * p.s;
+        if (px < 2 || p.x + px < 0 || p.x - px > W) continue;
+        if (sp.lying) { c.save(); c.translate(p.x, p.y); c.rotate(Math.PI / 2); c.drawImage(icon(sp.e), -px / 2, -px / 2, px, px); c.restore(); }
+        else {
+          c.drawImage(icon(sp.e), p.x - px / 2, p.y - px, px, px);
+          if (sp.rider) { const r = px * .7; c.drawImage(icon(sp.rider), p.x - r / 2, p.y - px * .55 - r, r, r); }
+        }
+      }
+      if (me.draft) { c.strokeStyle = '#fff8'; c.lineWidth = 2; c.beginPath(); for (let i = 0; i < 8; i++) { const y = rnd(HOR, H), x = Math.random() < .5 ? rnd(0, 120) : rnd(W - 120, W); c.moveTo(x, y); c.lineTo(x + (x < W / 2 ? -60 : 60), y + 25); } c.stroke(); }
+      // Snow flying past the camera
+      for (let i = 0; i < 2; i++) flakes.push({ x: W / 2 + rnd(-80, 80), y: HOR + rnd(-30, 50), life: 1 });
+      c.fillStyle = '#fff';
+      for (let i = flakes.length - 1; i >= 0; i--) {
+        const f = flakes[i];
+        f.x += (f.x - W / 2) * me.v * .012; f.y += (f.y - HOR) * me.v * .012; f.life -= .016;
+        if (f.life <= 0 || f.x < 0 || f.x > W || f.y > H) { flakes.splice(i, 1); continue; }
+        c.beginPath(); c.arc(f.x, f.y, (1 - f.life) * 4 + 1, 0, 7); c.fill();
+      }
+      // Your sled's nose and mittens
+      c.save(); c.translate(W / 2, H + 20); c.rotate(((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * .08);
+      c.fillStyle = '#8b4513'; c.beginPath(); c.moveTo(-170, 0); c.lineTo(-110, -120); c.quadraticCurveTo(0, -150, 110, -120); c.lineTo(170, 0); c.fill();
+      c.strokeStyle = '#c00'; c.lineWidth = 10; c.beginPath();
+      c.moveTo(-180, 0); c.quadraticCurveTo(-150, -170, -90, -150); c.moveTo(180, 0); c.quadraticCurveTo(150, -170, 90, -150); c.stroke();
+      c.font = '60px serif'; c.textBaseline = 'middle'; c.fillText('🧤', -120, -110); c.fillText('🧤', 120, -110);
+      c.restore();
+      if (clock < 0) { c.fillStyle = '#c00'; c.font = 'bold 120px sans-serif'; c.textBaseline = 'middle'; c.fillText(Math.ceil(-clock), W / 2, H / 2); }
+      c.restore();
+    };
+
+    loop(id, dt => {
+      if (flip) {
+        flip += dt; draw(flip * 6);
+        if (flip > 1.2) finish(false, 'You ran over a fallen sledder and flipped! Santa wins.');
+        return;
+      }
+      clock += dt;
+      if (clock > 0) update(dt);
+      draw(0);
+      const lead = me.z - santa.z;
+      hud.textContent = `${Math.max(0, FINISH - me.z | 0)}m to go | ${me.bump > 0 ? '💥 BUMP DRAFT! | ' : me.draft ? '💨 DRAFTING | ' : ''}` + (santa.down ? 'Santa fell out! 🤣' : lead < 0 ? `Santa ahead by ${-lead | 0}m` : `You lead by ${lead | 0}m`);
+      if (me.z >= FINISH || santa.z >= FINISH) finish(me.z >= santa.z, me.z >= santa.z ? 'You beat Santa to the bottom!' : 'Santa reached the bottom first.');
+    });
+  }
+},
+
+galaga: {
+  name: '🚀 Elf Invaders',
+  rules: '←/→ move, SPACE shoot. Hit Santa\'s mothership 3 times to win. You have ONE life: any elf or Santa bullet ends you. Your shots stop at the first thing they hit, and elves will throw themselves in front of Santa to block.',
+  play(el, id) {
+    const W = 600, H = 700;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const clamp = (v, a, z) => Math.max(a, Math.min(z, v));
+    const me = { x: W / 2, y: H - 50, hp: 1, hurt: 0, cd: 0 };
+    const santa = { x: W / 2, y: 80, hp: 3, flash: 0, fire: 2.5 };
+    const slots = Array.from({ length: 24 }, (_, i) => ({ dx: (i % 8 - 3.5) * 60, dy: 160 + (i / 8 | 0) * 45 }));
+    let elves = slots.map((s, i) => ({ slot: i, x: W / 2 + s.dx, y: -40 - i * 20, mode: 'form', cd: rnd(3, 9) }));
+    let shots = [], bombs = [], booms = [];
+    const stars = Array.from({ length: 80 }, () => ({ x: rnd(0, W), y: rnd(0, H), v: rnd(20, 90) }));
+    let t = 0, diveIn = 2, summonIn = 7, endT = 0;
+    const boom = (x, y, color) => { for (let i = 0; i < 16; i++) { const k = rnd(0, 7), sp = rnd(40, 200); booms.push({ x, y, vx: Math.cos(k) * sp, vy: Math.sin(k) * sp, life: .6, color }); } };
+    const hit = () => {
+      if (me.hurt > 0 || endT) return;
+      me.hp--; me.hurt = .7; boom(me.x, me.y, 'orange'); beep(100, .25, 'sawtooth');
+      if (me.hp <= 0) endT = 1;
+    };
+
+    const update = dt => {
+      me.x = clamp(me.x + ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 340 * dt, 20, W - 20);
+      me.cd -= dt; me.hurt -= dt;
+      if (keys[' '] && me.cd <= 0 && shots.length < 2) {
+        const s = { x: me.x, y: me.y - 20 };
+        shots.push(s); me.cd = .25; beep(900, .05);
+        // Half the shots aimed at Santa send the nearest elf to body-block
+        if (Math.abs(s.x - santa.x) < 70 && Math.random() < .5) {
+          const b = elves.filter(e => e.mode == 'form').sort((a, z) => Math.abs(a.x - s.x) - Math.abs(z.x - s.x))[0];
+          if (b) { b.mode = 'block'; b.shot = s; }
+        }
+      }
+      santa.x = W / 2 + Math.sin(t * .7) * 170 + Math.sin(t * 1.9) * 40;
+      santa.flash -= dt;
+      if ((santa.fire -= dt) <= 0) { for (const vx of [-80, 0, 80]) bombs.push({ x: santa.x, y: santa.y + 30, vx, vy: 220 }); santa.fire = 2.5; }
+
+      const fx = W / 2 + Math.sin(t * .5) * 50;
+      if ((diveIn -= dt) <= 0) {
+        const f = elves.filter(e => e.mode == 'form');
+        if (f.length) Object.assign(f[Math.random() * f.length | 0], { mode: 'dive', vy: 0 });
+        diveIn = rnd(1.5, 3);
+      }
+      if ((summonIn -= dt) <= 0) { // Santa calls up to 5 replacement elves
+        const used = new Set(elves.map(e => e.slot));
+        for (let i = 0, n = 0; i < slots.length && n < 5; i++) if (!used.has(i)) { elves.push({ slot: i, x: santa.x, y: santa.y, mode: 'form', cd: rnd(2, 5) }); n++; }
+        summonIn = 7;
+      }
+      for (const e of elves) {
+        if (e.mode == 'form') {
+          const k = Math.min(1, 3 * dt);
+          e.x += (fx + slots[e.slot].dx - e.x) * k; e.y += (slots[e.slot].dy - e.y) * k;
+        } else if (e.mode == 'block') {
+          if (!shots.includes(e.shot)) e.mode = 'form';
+          else {
+            const dx = e.shot.x - e.x, dy = santa.y + 60 - e.y, d = Math.hypot(dx, dy) || 1, step = Math.min(d, 380 * dt);
+            e.x += dx / d * step; e.y += dy / d * step;
+          }
+        } else { // dive bomb toward you, wiggling
+          e.vy = Math.min(260, e.vy + 300 * dt); e.y += e.vy * dt;
+          e.x += clamp(me.x - e.x, -120 * dt, 120 * dt) + Math.sin(t * 6 + e.slot) * 80 * dt;
+          if (e.y > H + 30) { e.y = -30; e.mode = 'form'; }
+        }
+        if ((e.cd -= dt) <= 0 && e.mode != 'block' && e.y > 0) {
+          bombs.push({ x: e.x, y: e.y + 15, vx: (me.x - e.x) * .25, vy: 260 });
+          e.cd = e.mode == 'dive' ? rnd(.5, .9) : rnd(7, 12); // slower formation fire so 24 elves stay survivable
+        }
+        if (Math.hypot(e.x - me.x, e.y - me.y) < 28) { e.dead = true; boom(e.x, e.y, '#0f0'); hit(); }
+      }
+      for (const s of shots) {
+        s.y -= 600 * dt;
+        const e = elves.find(e => !e.dead && Math.abs(e.x - s.x) < 18 && Math.abs(e.y - s.y) < 18);
+        if (e) { e.dead = s.dead = true; boom(e.x, e.y, '#0f0'); beep(200, .1); continue; }
+        if (Math.abs(s.x - santa.x) < 45 && Math.abs(s.y - santa.y) < 30) {
+          s.dead = true; santa.hp--; santa.flash = .3; boom(santa.x, santa.y, 'red'); beep(120, .3, 'sawtooth');
+          if (santa.hp <= 0) endT = 1;
+        }
+        if (s.y < -20) s.dead = true;
+      }
+      for (const b of bombs) {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        if (Math.hypot(b.x - me.x, b.y - me.y) < 16) { b.dead = true; hit(); }
+        if (b.y > H + 10) b.dead = true;
+      }
+      elves = elves.filter(e => !e.dead); shots = shots.filter(s => !s.dead); bombs = bombs.filter(b => !b.dead);
+    };
+
+    loop(id, dt => {
+      t += dt;
+      if (endT) { if ((endT -= dt) <= 0) return finish(santa.hp <= 0, santa.hp <= 0 ? 'Santa\'s mothership is going down!' : 'Your ship was shredded by elf fire.'); }
+      else update(dt);
+      c.fillStyle = '#000010'; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#fff';
+      for (const s of stars) { s.y = (s.y + s.v * dt) % H; c.fillRect(s.x, s.y, 2, 2); }
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      if (santa.hp > 0 || (t * 10 | 0) % 2) {
+        c.fillStyle = santa.flash > 0 ? '#fff' : '#889';
+        c.beginPath(); c.ellipse(santa.x, santa.y + 14, 62, 18, 0, 0, 7); c.fill();
+        c.font = '56px serif'; c.fillText('🎅', santa.x, santa.y - 8);
+      }
+      c.font = '30px serif';
+      for (const e of elves) c.fillText('🧝', e.x, e.y);
+      c.fillStyle = 'gold'; for (const s of shots) c.fillRect(s.x - 2, s.y - 8, 4, 14);
+      for (const b of bombs) { c.fillStyle = (b.x | 0) % 2 ? '#f33' : '#3f3'; c.beginPath(); c.arc(b.x, b.y, 5, 0, 7); c.fill(); }
+      if (me.hp > 0 && (me.hurt <= 0 || (t * 20 | 0) % 2)) {
+        c.save(); c.translate(me.x, me.y); c.rotate(-Math.PI / 4); c.font = '36px serif'; c.fillText('🚀', 0, 0); c.restore();
+      }
+      for (let i = booms.length - 1; i >= 0; i--) {
+        const p = booms[i];
+        if ((p.life -= dt) <= 0) { booms.splice(i, 1); continue; }
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        c.globalAlpha = p.life / .6; c.fillStyle = p.color; c.fillRect(p.x - 2, p.y - 2, 4, 4);
+      }
+      c.globalAlpha = 1;
+      hud.textContent = `Santa ${'❤️'.repeat(Math.max(0, santa.hp))}${'🖤'.repeat(3 - Math.max(0, santa.hp))} | ${me.hp > 0 ? '🚀 1 life' : '💥'}`;
+    });
+  }
+},
+
+pond: {
+  name: '⛄ Frostwalker Pond',
+  rules: 'Arrows or WASD. The snowman has frost walker: he freezes a twisty path across the pond as he walks. Follow his ice to the far bank. The ice is slippery and melts a few seconds after he makes it. Fall in the water and you lose. Catch him to win early!',
+  play(el, id) {
+    const W = 800, H = 500, BANK = 70, MELT = 4.5, R = 24;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');
+    const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, z) => Math.max(a, Math.min(z, v));
+    // Snowman's route: alternating sideways and up/down legs, sometimes doubling back, for lots of turns
+    let x = BANK, y = H / 2, horiz = true;
+    const pts = [{ x: BANK - 20, y }, { x, y }];
+    while (x < W - BANK - 40) {
+      if (horiz) x = Math.max(BANK + 20, x + (Math.random() < .2 ? -rnd(30, 60) : rnd(60, 120)));
+      else y = clamp(y + (Math.random() < .5 ? -1 : 1) * rnd(60, 170), 50, H - 50);
+      pts.push({ x: Math.min(x, W - BANK - 20), y }); horiz = !horiz;
+    }
+    pts.push({ x: W - 20, y });
+    const sm = { x: pts[0].x, y: pts[0].y, i: 1 }, me = { x: 30, y: H / 2, vx: 0, vy: 0 };
+    const ice = [];
+    let clock = -1.5, sink = 0, last = null; // snowman gets a 1.5s head start
+    const rad = i => R * clamp(MELT - (clock - i.born), 0, 1); // full size, then shrinks over its last second
+    const safe = (x, y) => x < BANK || x > W - BANK || ice.some(i => Math.hypot(i.x - x, i.y - y) < rad(i) - 4);
+    const walk = dt => { // snowman walks his route, freezing water as he goes
+      if (sm.i < pts.length) {
+        const p = pts[sm.i], dx = p.x - sm.x, dy = p.y - sm.y, d = Math.hypot(dx, dy), step = 120 * dt;
+        if (d <= step) { sm.x = p.x; sm.y = p.y; sm.i++; } else { sm.x += dx / d * step; sm.y += dy / d * step; }
+      }
+      if (!last || Math.hypot(sm.x - last.x, sm.y - last.y) > 8) ice.push(last = { x: sm.x, y: sm.y, born: clock });
+    };
+    while (clock < 0) { clock += .05; walk(.05); } // head start happens before the first frame, so you can move right away
+    loop(id, dt => {
+      clock += dt;
+      walk(dt);
+      while (ice.length && clock - ice[0].born > MELT) ice.shift();
+      if (sink) {
+        if ((sink += dt) > 1) return finish(false, 'Splash! You fell into the freezing pond.');
+      } else {
+        const ax = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
+        const ay = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+        const onBank = me.x < BANK || me.x > W - BANK;
+        me.vx += ax * 420 * dt; me.vy += ay * 420 * dt;
+        const keep = Math.pow(onBank ? .02 : .5, dt); // ice keeps half your speed per second: slippery
+        me.vx *= keep; me.vy *= keep;
+        const sp = Math.hypot(me.vx, me.vy);
+        if (sp > 200) { me.vx *= 200 / sp; me.vy *= 200 / sp; }
+        me.x = clamp(me.x + me.vx * dt, 10, W - 10); me.y = clamp(me.y + me.vy * dt, 10, H - 10);
+        if (!safe(me.x, me.y)) { sink = .001; beep(150, .5, 'sine'); beep(90, .7, 'triangle'); }
+        else if (Math.hypot(me.x - sm.x, me.y - sm.y) < 28) return finish(true, 'You caught the snowman! ⛄');
+        else if (me.x > W - BANK + 10) return finish(true, 'You made it across the pond!');
+      }
+
+      c.fillStyle = '#1e5a9a'; c.fillRect(0, 0, W, H);
+      c.strokeStyle = '#ffffff22'; c.lineWidth = 2;
+      for (let i = 0; i < 13; i++) {
+        const wy = (i * 40 + clock * 12) % H;
+        c.beginPath(); c.moveTo(BANK, wy);
+        for (let wx = BANK; wx <= W - BANK; wx += 20) c.lineTo(wx, wy + Math.sin(wx / 30 + clock * 2) * 4);
+        c.stroke();
+      }
+      c.fillStyle = '#f4f8ff'; c.fillRect(0, 0, BANK, H); c.fillRect(W - BANK, 0, BANK, H);
+      for (const i of ice) {
+        const r = rad(i);
+        c.fillStyle = `rgba(215,240,255,${.45 + .55 * r / R})`;
+        c.beginPath(); c.arc(i.x, i.y, r, 0, 7); c.fill();
+      }
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '44px serif'; c.fillText('⛄', sm.x, sm.y - 10);
+      if (sink) {
+        c.strokeStyle = '#fff'; c.lineWidth = 2;
+        for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(me.x, me.y, (sink * 60 + k * 15) % 70, 0, 7); c.stroke(); }
+        c.font = `${36 * (1 - sink)}px serif`; c.fillText('🧑', me.x, me.y);
+      } else { c.font = '36px serif'; c.fillText('🧑', me.x, me.y - 8); }
+      hud.textContent = sink ? '💦 SPLASH!' : 'Stay on the ice! It melts behind the snowman.';
+    });
+  }
+},
+
+kart: {
+  name: '🏎️ Reindeer Kart',
+  rules: '↑ gas, ↓ brake, ←/→ steer. 10 racers, 3 laps. You start LAST, Santa starts FIRST. Finish ahead of Santa. Grass is fast for a split second, then you slide and bog down. Santa speeds up when you get close, and if you pass him he drifts through the grass to catch you!',
+  play(el, id) {
+    const W = 800, H = 560, cx = 400, cy = 280, RX = 300, RY = 190, GOAL = 3 * 2 * Math.PI;
+    el.innerHTML = '<h3 id="hud"></h3>';
+    const c = makeCanvas(el, W, H), hud = el.querySelector('#hud');
+    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+    // counterclockwise on screen = all left turns
+    const pos = (th, off) => ({ x: cx + (RX + off) * Math.cos(th), y: cy - (RY + off) * Math.sin(th) });
+    const heading = (th, off) => Math.atan2(-(RY + off) * Math.cos(th), -(RX + off) * Math.sin(th));
+    const colors = ['red', '#f80', '#0cf', '#f0f', '#ff0', '#fff', '#8f8', '#a6f', '#f66', 'gold'];
+    // th = unwrapped angle around the track = race progress
+    const racers = colors.map((color, i) => ({ th: -i * .12, off: i % 2 ? 30 : -30, v: 145 + Math.random() * 35, color, ...pos(-i * .12, i % 2 ? 30 : -30) }));
+    const santa = racers[0], me = racers[9];
+    me.v = 0; me.a = me.va = heading(me.th, me.off); // a = where the kart points, va = where it actually travels
+    let grassT = 0; const dirt = [];
+    let missed = false; // crossed the finish on the grass: doesn't count until you come back and cross on the road
+    let santaCut = 0, santaCD = 2.5; // Santa's grass shortcut: time left in the current cut, and time until he may cut again
+    const spray = (x, y, a, va, v) => { // dirt from a kart on grass: a rut plus flying clods
+      const bx = x - Math.cos(a) * 12, by = y - Math.sin(a) * 12;
+      dirt.push({ x: bx, y: by, vx: 0, vy: 0, r: 3, life: 3, fade: 1 / 3, color: '#5b3a1e' });
+      for (let i = 0; i < 2; i++) {
+        const k = va + Math.PI + (Math.random() - .5) * 1.2, sp = 50 + Math.random() * v * .5;
+        dirt.push({ x: bx, y: by, vx: Math.cos(k) * sp, vy: Math.sin(k) * sp, r: 2 + Math.random() * 2, life: .6, fade: 1 / .6, color: '#8b5a2b' });
+      }
+    };
+    const onTrack = (x, y) => ((x - cx) / 370) ** 2 + ((y - cy) / 250) ** 2 <= 1 && ((x - cx) / 230) ** 2 + ((y - cy) / 130) ** 2 >= 1;
+    let clock = -3;
+    loop(id, dt => {
+      clock += dt;
+      const gap = santa.th - me.th;
+      if (clock > 0) {
+        if (keys.ArrowUp) me.v += 260 * dt; else me.v -= 80 * dt;
+        if (keys.ArrowDown) me.v -= 400 * dt;
+        const grass = !onTrack(me.x, me.y);
+        grassT = grass ? grassT + dt : 0;
+        // Grass: full speed for the first 0.25s (clip a corner!), then grip and top speed fall away fast
+        const grip = grassT < .25 ? 1 : Math.max(.15, 1 - (grassT - .25) * 1.4);
+        const max = 240 * grip;
+        if (me.v > max) me.v = Math.max(max, me.v - 350 * dt);
+        me.v = Math.max(0, me.v);
+        me.a += ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * (grass ? 3.4 : 2.6) * dt * Math.min(1, me.v / 80);
+        // Drift: travel direction chases the nose quickly on asphalt, slowly on grass
+        me.va += wrap(me.a - me.va) * Math.min(1, (grass ? 1.5 : 10) * dt);
+        me.x = Math.max(10, Math.min(W - 10, me.x + Math.cos(me.va) * me.v * dt));
+        me.y = Math.max(10, Math.min(H - 10, me.y + Math.sin(me.va) * me.v * dt));
+        if (grass && me.v > 20) spray(me.x, me.y, me.a, me.va, me.v);
+        // When you lead, Santa drift-cuts through the infield every few seconds: a shorter line at full speed
+        // The bigger your lead, the faster his next cut comes (lead 0.3 rad = about 3x sooner)
+        if (gap <= 0 && santaCut <= 0 && (santaCD -= dt * (1 - gap * 7)) <= 0) { santaCut = .9; santaCD = 2.5 + Math.random() * 1.5; }
+        santaCut -= dt;
+        santa.off += ((santaCut > 0 ? -115 : -30) - santa.off) * Math.min(1, 6 * dt);
+        const prevTh = me.th;
+        me.th += wrap(Math.atan2((cy - me.y) / RY, (me.x - cx) / RX) - wrap(me.th));
+        if (prevTh < GOAL && me.th >= GOAL && !onTrack(me.x, me.y)) missed = true;
+        if (missed) { if (me.th < GOAL - .05) missed = false; else me.th = Math.min(me.th, GOAL - .001); }
+        for (const r of racers) {
+          if (r == me) continue;
+          let v = r.v;
+          // Santa rubber-bands: cruises at 170, ramps toward 210 as you close in, 215 once you pass (your max is 240)
+          if (r == santa) v = santaCut > 0 ? 225 : gap <= 0 ? 215 : gap < .8 ? 170 + 40 * (1 - gap / .8) : 170;
+          r.th += v * dt / Math.hypot((RX + r.off) * Math.sin(r.th), (RY + r.off) * Math.cos(r.th));
+          Object.assign(r, pos(r.th, r.off));
+          if (r == santa && !onTrack(r.x, r.y)) { const h = heading(r.th, r.off) - .4; spray(r.x, r.y, h, h + .4, v); }
+          if (Math.hypot(r.x - me.x, r.y - me.y) < 22) {
+            const k = Math.atan2(me.y - r.y, me.x - r.x);
+            me.x = r.x + Math.cos(k) * 22; me.y = r.y + Math.sin(k) * 22; me.v *= .7;
+          }
+        }
+      }
+      c.fillStyle = '#2a6'; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#777'; c.beginPath(); c.ellipse(cx, cy, 370, 250, 0, 0, 7); c.fill();
+      c.fillStyle = '#2a6'; c.beginPath(); c.ellipse(cx, cy, 230, 130, 0, 0, 7); c.fill();
+      for (let i = 0; i < 14; i++) for (let j = 0; j < 2; j++) { c.fillStyle = (i + j) % 2 ? '#000' : '#fff'; c.fillRect(cx + 230 + i * 10, cy - 10 + j * 10, 10, 10); } // checkered finish, road only
+      for (let i = dirt.length - 1; i >= 0; i--) {
+        const d = dirt[i];
+        d.life -= dt; d.x += d.vx * dt; d.y += d.vy * dt; d.vx *= .92; d.vy *= .92;
+        if (d.life <= 0) { dirt.splice(i, 1); continue; }
+        c.globalAlpha = Math.min(1, d.life * d.fade); c.fillStyle = d.color;
+        c.beginPath(); c.arc(d.x, d.y, d.r, 0, 7); c.fill();
+      }
+      c.globalAlpha = 1;
+      for (const r of racers) {
+        c.save(); c.translate(r.x, r.y); c.rotate(r == me ? me.a : heading(r.th, r.off) - (r == santa && santaCut > 0 ? .4 : 0)); // Santa's nose swings in while he drifts
+        c.fillStyle = r.color; c.fillRect(-12, -7, 24, 14); c.restore();
+      }
+      c.font = '22px serif'; c.fillText('🎅', santa.x - 11, santa.y - 10);
+      c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.fillText('YOU', me.x - 14, me.y - 12);
+      if (clock < 0) { c.font = 'bold 120px sans-serif'; c.fillText(Math.ceil(-clock), cx - 35, cy + 40); }
+      const place = 1 + racers.filter(r => r.th > me.th).length;
+      const lap = Math.min(3, Math.max(1, Math.floor(me.th / (2 * Math.PI)) + 1));
+      hud.textContent = missed ? '🚩 Missed the finish! Go back and cross the line on the road!' : `Lap ${lap}/3 | Place ${place}/10 | ${gap > 0 ? 'Santa is ahead!' : 'You are beating Santa!'}`;
+      if (me.th >= GOAL || santa.th >= GOAL) finish(me.th > santa.th, `You finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'}.`);
+    });
+  }
+},
+
+};
+
+startScreen();
+</script>
+</body>
+</html>

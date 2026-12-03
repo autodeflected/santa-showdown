@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<!-- Added to a phone home screen, the game opens full screen with no browser bars (the only way on iPhone) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>Santa Showdown</title>
 <style>
 body{margin:0;min-height:100vh;font-family:"Comic Sans MS","Comic Sans",cursive;color:#fff;text-align:center;overflow-x:hidden;
@@ -30,6 +37,8 @@ canvas{display:block;margin:auto;box-sizing:border-box;border:4px solid gold;bac
 /* Phones: plain system font instead of Comic Sans (most phones don't have it and fall back to an odd script font) */
 @media (pointer:coarse),(max-width:600px){body,button,input{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
 body.playing h1,body.playing .lights{display:none}
+/* While playing, pin the page: no scrolling, bouncing or zooming under your fingers */
+body.playing{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;touch-action:none}
 body.playing .panel{max-width:none;height:100vh;height:100dvh;margin:0;padding:.3em .3em calc(.3em + var(--pad,0px));box-sizing:border-box;border-width:4px;border-radius:0;display:flex;flex-direction:column;justify-content:center;align-items:center}
 body.playing h3{margin:.2em}
 .snow{position:fixed;top:-2em;pointer-events:none;animation:fall linear infinite}

@@ -577,10 +577,16 @@ sled: {
         let goal = santa.target ? santa.target.x : behind > 0 ? (behind < 3 ? me.x + (santa.x < me.x ? -2 : 2) : me.x) : Math.sin(clock * .4) * 4;
         for (const b of bodies) if (b.z > santa.z && b.z < santa.z + 20 && Math.abs(b.x - santa.x) < 1.5) goal = santa.x + (b.x < santa.x ? 3 : -3);
         santa.x = clamp(santa.x + clamp(goal - santa.x, -4 * dt, 4 * dt), -9.5, 9.5);
-        ease(santa, (santa.target ? santa.target.v + 7 : behind > 8 ? 27.5 : behind > 0 ? 25 : behind < -25 ? 23 - Math.min(6, (-behind - 25) * .15) : 23) /* more than 25m ahead: eases off, down to 17 */ /* behind: chase until he reaches your draft */ + (drafting(santa) ? 4 : 0), 3 * dt, 2 * dt);
+        // Santa speeds: hunting = prey + 5; behind you = 26.5 chasing, 24 once close; ahead = 21.5, easing to 16 when 25m+ ahead; drafting +3
+        ease(santa, (santa.target ? santa.target.v + 5 : behind > 8 ? 26.5 : behind > 0 ? 24 : behind < -25 ? 21.5 - Math.min(5.5, (-behind - 25) * .15) : 21.5) + (drafting(santa) ? 3 : 0), 3 * dt, 2 * dt);
         santa.z += santa.v * dt;
       }
       for (const n of npcs) {
+        // Recycle sleds left far behind both of you: they reappear on the horizon ahead, so the pack never runs out
+        if (n.z < Math.min(me.z, santa.z) - 40) { // a wrecked sled's crash site stays where it is (it is in bodies)
+          const v = rnd(15, 21);
+          Object.assign(n, { x: rnd(-8, 8), z: Math.max(me.z, santa.z) + rnd(100, 140), v, base: v, rider: true, cd: 0 });
+        }
         if (n.rider) n.x = clamp(n.x + Math.sin(clock * .7 + n.phase) * 1.2 * dt, -9.5, 9.5);
         ease(n, n.base, .8 * dt, .8 * dt);
         n.z += n.v * dt;

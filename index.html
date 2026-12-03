@@ -61,7 +61,7 @@ body.playing h3{margin:.2em}
 const $ = s => document.querySelector(s);
 // Auto-update: GitHub Pages lets browsers keep an old copy for 10+ minutes. On load, fetch the live page uncached;
 // if its BUILD stamp differs, reload from a fresh URL. The pre-commit hook rewrites BUILD on every commit.
-const BUILD = '20261203183239';
+const BUILD = '20261203183524';
 fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
   const live = (t.match(/const BUILD = '(\w+)'/) || [])[1], q = new URLSearchParams(location.search);
   if (live && live != BUILD && q.get('v') != live) { q.set('v', live); location.replace(location.pathname + '?' + q + location.hash); }
@@ -79,8 +79,22 @@ for (let i = 0; i < 40; i++) {
   document.body.append(s);
 }
 
+// Phones only allow sound after a touch, and iPhones mute web audio when the ring/silent switch is on.
+// Every touch or key press makes sure audio exists and is running, and asks for "playback" so the silent switch doesn't mute the game.
+function unlockAudio() {
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  audio ||= new AudioContext();
+  if (audio.state != 'running') audio.resume();
+  if (!unlockAudio.done) { // older iPhones: playing one silent sample wakes the audio output
+    const s = audio.createBufferSource(); s.buffer = audio.createBuffer(1, 1, 22050); s.connect(audio.destination); s.start();
+    unlockAudio.done = true;
+  }
+}
+addEventListener('pointerdown', unlockAudio, true);
+addEventListener('keydown', unlockAudio, true);
 function beep(f, d = .15, type = 'square') {
   if (!audio) return;
+  if (audio.state != 'running') audio.resume();
   const o = audio.createOscillator(), g = audio.createGain();
   o.type = type; o.frequency.value = f;
   g.gain.setValueAtTime(.15, audio.currentTime);

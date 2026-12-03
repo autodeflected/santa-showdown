@@ -928,7 +928,8 @@ kart: {
         if (grass && me.v > 20) spray(me.x, me.y, me.a, me.va, me.v);
         // When you lead, Santa drift-cuts through the infield every few seconds: a shorter line at full speed
         // The bigger your lead, the faster his next cut comes (lead 0.3 rad = about 3x sooner)
-        if (gap <= 0 && santaCut <= 0 && (santaCD -= dt * (1 - gap * 7)) <= 0) { santaCut = .9; santaCD = 2.5 + Math.random() * 1.5; }
+        if (santa.th > GOAL - .5) santaCut = Math.min(santaCut, 0); // no grass on the run to the flag: he finishes on the road
+        if (gap <= 0 && santaCut <= 0 && santa.th < GOAL - 1.5 && (santaCD -= dt * (1 - gap * 7)) <= 0) { santaCut = .9; santaCD = 2.5 + Math.random() * 1.5; }
         santaCut -= dt;
         santa.off += ((santaCut > 0 ? -115 : -30) - santa.off) * Math.min(1, 6 * dt);
         const prevTh = me.th;
@@ -971,7 +972,7 @@ kart: {
       const place = 1 + racers.filter(r => r.th > me.th).length;
       const lap = Math.min(3, Math.max(1, Math.floor(me.th / (2 * Math.PI)) + 1));
       hud.textContent = missed ? '🚩 Missed the finish! Go back and cross the line on the road!' : `Lap ${lap}/3 | Place ${place}/10 | ${gap > 0 ? 'Santa is ahead!' : 'You are beating Santa!'}`;
-      if (me.th >= GOAL || santa.th >= GOAL) finish(me.th > santa.th, `You finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'}.`);
+      if (me.th >= GOAL || (santa.th >= GOAL && onTrack(santa.x, santa.y))) finish(me.th > santa.th, `You finished ${place}${['st', 'nd', 'rd'][place - 1] || 'th'}.`);
     });
   }
 },
